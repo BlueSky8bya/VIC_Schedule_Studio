@@ -93,6 +93,9 @@ export function writeEditableText(el: HTMLElement, text: string): void {
   lines.forEach((line, i) => {
     if (i === 0) {
       if (line) el.appendChild(document.createTextNode(line));
+      // 빈 첫 줄 뒤에 줄이 더 있으면 <br>로 그 줄을 세운다 — 아무것도 안 두면 첫 줄이 화면에서 사라져,
+      // 글 맨 앞에서 Enter를 쳐도 쓴 글이 아래로 내려가지 않았다(2026-11-29). 읽기는 이 <br>을 줄바꿈으로 센다.
+      else if (lines.length > 1) el.appendChild(document.createElement("br"));
       return;
     }
     const div = document.createElement("div");

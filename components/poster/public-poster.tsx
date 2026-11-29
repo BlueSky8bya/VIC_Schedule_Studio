@@ -5329,7 +5329,8 @@ export function PublicPoster({
             left: wdStick.left,
             width: wdStick.width,
             height: wdStick.height,
-            fontSize: 17 * posterZoom * posterScale
+            // 원래 요일 줄(.weekday-row span)과 같은 식 — 글씨 크기 설정(--cal-text)까지 곱한다.
+            fontSize: `calc(${17 * posterZoom * posterScale}px * var(--cal-text, 1))`
           }}
         >
           {WEEKDAYS.map((weekday, index) => (
