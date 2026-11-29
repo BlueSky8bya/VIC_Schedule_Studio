@@ -123,15 +123,13 @@ test.describe("Apple redesign visual matrix", () => {
 
   test("system recovery — mobile dark fixture", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await prepareTheme(page, "dark");
+    // 없는 주소의 404는 앱 레이아웃 밖의 독립 문서(app/global-not-found.tsx, 2026-10-19~)다 — 앱 토큰·설정 스크립트가
+    // 없고 어두운 모양은 기기 설정(prefers-color-scheme)만 따른다. 예전 .system-state-card(app/not-found.tsx)는 여기 안 뜬다.
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     await page.goto("/visual-fixture/not-a-route");
-    await settle(page, ".system-state-card");
+    await settle(page, 'section[aria-labelledby="not-found-title"]');
 
-    await expect(page.locator("html")).toHaveAttribute(
-      "data-visual-theme",
-      "dark",
-    );
-    const action = page.locator(".system-state-action");
+    const action = page.locator('a[data-act="not-found-home"]');
     await expect(action).toBeVisible();
     expect((await action.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await expect(page).toHaveScreenshot("not-found-mobile-dark.png");
@@ -149,6 +147,8 @@ test.describe("Apple redesign visual matrix", () => {
 
     const badge = page.locator(".netstat-badge");
     await expect(badge).toBeVisible();
+    // 등장 연출(0.94배에서 커진다)이 끝난 크기를 잰다 — 뜨자마자 재면 44px 배지가 41px로 읽힌다.
+    await badge.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     expect((await badge.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await expect(page.locator("[data-export-surface] .netstat")).toHaveCount(0);
   });
@@ -157,8 +157,9 @@ test.describe("Apple redesign visual matrix", () => {
     test(`semantic surface contrast — ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await prepareTheme(page, theme);
-      await page.goto("/visual-fixture/not-a-route");
-      await settle(page, ".system-state-card");
+      // 앱 토큰이 실린 화면에서 잰다 — 없는 주소의 404는 앱 CSS를 싣지 않는 독립 문서라 토큰이 비어 있다.
+      await page.goto("/visual-fixture/poster");
+      await settle(page, "[data-export-surface]");
 
       const ratios = await page.evaluate(() => {
         function rgba(value: string) {
