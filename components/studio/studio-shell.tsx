@@ -2527,6 +2527,9 @@ export function StudioShell({
   // 일정들이 우르르 움직인다"는 거슬림이 된다 → 기본은 활주 OFF, 드롭(재정렬)에서만 1회 arm한다(그 외엔
   // 위치만 기록하고 즉시 안착). 이렇게 반전해 두면 새 mutation을 추가해도 자동으로 안 움직인다.
   const flipArmedRef = useRef(false);
+  // 끌어다 놓은 카드의 활주는 '놓을 자리'에서 출발한다(endEventDrag). 놓을 자리를 못 찾은 예외에서만 여기에 id를 두어
+  // 활주를 생략한다 — 기록된 옛 자리에서 출발하면 '원래 위치'에 실물이 다시 나타났다 내려가 유령과 엇갈린다(2026-11-29 실측).
+  const flipSkipRef = useRef<string | null>(null);
 
   // ── A안(방송 가독성): 달력 위 Ctrl+휠 단계 확대(100/125/150/175/200%) — PLAN-20260725-001 M1 ──
   // 브라우저 전체 줌은 CSS viewport 폭을 줄여 640px 경계 아래로 떨어지면 PC에서도 모바일
@@ -3430,12 +3433,15 @@ export function StudioShell({
     // 이번 변화가 '드래그 재정렬'(arm)일 때만 활주. 그 외(저장·삭제·복붙·잇기·태그)는 위치만 기록.
     const armed = flipArmedRef.current;
     flipArmedRef.current = false;
+    const skipId = armed ? flipSkipRef.current : null;
+    if (armed) flipSkipRef.current = null;
     document.querySelectorAll<HTMLElement>(".studio-event-pill[data-eventid]").forEach((el) => {
       // temp→실제 id 교체 렌더에서도 같은 카드로 이어 붙인다(키가 바뀌면 그 카드만 활주를 놓쳤다).
       const id = el.dataset.eventid ? canonId(el.dataset.eventid) : "";
       if (!id) return;
       const last = el.getBoundingClientRect();
       const busy =
+        id === skipId ||
         el.classList.contains("dragging-src") ||
         el.classList.contains("just-saved") ||
         el.classList.contains("deleting");
@@ -3690,8 +3696,10 @@ export function StudioShell({
     cancelLanding(); // 앞선 착지가 남아 있으면 먼저 치운다(유령 두 장 금지)
     ghost.classList.add("landing");
     landGhostRef.current = ghost;
-    const start = performance.now();
-    let prev = start;
+    // 시계는 **첫 장면부터** 잰다 — 놓는 순간의 다시 그리기가 길면(실측 0.17초) 그 시간이 첫 걸음에 통째로 들어가
+    // 유령이 한 번에 멀리 튀고 반쯤 투명해진 채 나타났다(2026-11-29).
+    let start = 0;
+    let prev = 0;
     const pos = { x: edPosRef.current.x, y: edPosRef.current.y };
     const vel = { x: edVelPosRef.current.x, y: edVelPosRef.current.y };
     let scale = LIFT_SCALE;
@@ -3710,7 +3718,8 @@ export function StudioShell({
     };
     const step = () => {
       const now = performance.now();
-      const dt = (now - prev) / 1000;
+      if (!start) start = prev = now - 16;
+      const dt = Math.min(0.034, (now - prev) / 1000);
       prev = now;
       const el = findPillEl(eventId);
       if (!el || now - start > LAND_MAX_MS) {
@@ -3791,7 +3800,27 @@ export function StudioShell({
     // 끌기의 결과를 남긴다 — 서버는 '바뀐 것'만 알아서, 취소됐거나 제자리에 놓은 끌기는 기록에 없었다.
     if (info?.started) logActivity("diag.drag", { target: canonId(info.id), meta: target ? { result: "ok", op: over ? "reorder" : "move", from: info.sourceDate, to: target } : { result: "cancel", from: info.sourceDate } });
     if (info?.started && target) {
+      // 활주의 출발점 = **놓기 직전 화면에 보이던 자리**(놓을 자리 틈이 열리고 카드들이 밀려난 그 배치). 기록된 자리는
+      // 끌기 시작 때 것이라, 그대로 쓰면 놓는 순간 끌기 전 배치로 한 번 되돌아갔다가 움직인다(2026-11-29 실측).
+      // 위 상태 변경은 아직 화면에 반영 전이라(같은 묶음) 지금 재는 값이 곧 보이던 자리다.
+      document.querySelectorAll<HTMLElement>(".studio-event-pill[data-eventid]").forEach((el) => {
+        const eid = el.dataset.eventid ? canonId(el.dataset.eventid) : "";
+        if (eid) flipRects.current.set(eid, el.getBoundingClientRect());
+      });
+      // 옮긴 카드의 출발점 = 열려 있던 '놓을 자리'. 실물이 그 자리에 나타나 이웃과 같은 폭으로 함께 움직인다
+      // (원래 자리가 닫히며 줄 전체가 올라갈 때 혼자 최종 자리에 먼저 서 있으면 이웃과 겹친다). 놓을 자리를 못 찾으면 활주 생략.
+      const openGap = document.querySelector<HTMLElement>(
+        `.studio-month-grid [data-isodate="${target}"] .drop-gap.on`
+      );
+      const gapRect = openGap?.getBoundingClientRect();
+      if (gapRect && gapRect.height > 1) {
+        flipRects.current.set(canonId(info.id), gapRect);
+        flipSkipRef.current = null;
+      } else {
+        flipSkipRef.current = ghost ? canonId(info.id) : null;
+      }
       void dropEventInto(info.id, info.sourceDate, target, over);
+      if (!flipArmedRef.current) flipSkipRef.current = null; // 제자리에 놓음(변화 없음)
       // 놓은 유령을 새 자리로 빨아들이며 사라지게 한다('뿅') — 순간이동처럼 툭 끊기지 않게.
       // 끄는 사이 저장이 끝나 id가 바뀌었을 수 있다 → 실제 id로 착지 대상을 찾는다.
       if (ghost) landGhost(ghost, canonId(info.id));
