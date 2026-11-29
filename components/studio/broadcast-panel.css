@@ -2003,6 +2003,8 @@ html[data-reduce-motion] .bp-stroke-sel {
   flex-direction: column;
   gap: var(--space-3);
   margin: var(--space-3);
+  /* 도구 줄이 이 기둥 밑으로 지나간다 — 그 높이만큼 바닥을 비운다(달력 카드는 넘치면 제 안에서 민다). */
+  margin-bottom: calc(var(--broadcast-shelf-height) + var(--space-2));
 }
 
 .bp-picker {
@@ -2256,12 +2258,16 @@ html[data-reduce-motion] .bp-send {
   grid-row: 2;
 }
 
+/* 도구 줄 — 왼쪽 끝부터 레이어 기둥 앞까지(달력 기둥 밑으로 지나간다; 달력 기둥은 아래에서 그만큼 비운다).
+   안의 것은 **밀지도 잘리지도 않는다**(UI-54): 자리가 모자라면 묶음이 다음 줄로 넘어가고 줄은 위로 자란다.
+   그 높이는 useReservedHeight가 재서 --broadcast-shelf-height로 넘기므로 그림 자리·옆 기둥이 가려지지 않는다. */
 .bp-toolbar {
   position: absolute;
   right: calc(var(--broadcast-layer-width) + var(--space-5));
   bottom: var(--space-3);
-  left: calc(var(--broadcast-source-width) + var(--space-5));
+  left: var(--space-3);
   z-index: 50;
+  container: bp-toolbar / inline-size;
   display: grid;
   /* 높이 상한 + 1fr 행이 덱을 실제 콘텐츠보다 낮게 눌러 굵기 2행의 윗줄(선택 링)이
      잘렸다 — 바닥 고정이라 위로 자라게 두면 잘릴 일이 없다. */
@@ -2280,18 +2286,11 @@ html[data-reduce-motion] .bp-send {
   grid-column: 1;
   grid-row: 1;
   min-height: var(--control-hit);
-  flex-wrap: nowrap;
+  /* 모자라면 다음 줄로 — 버튼이 상자 밖으로 삐져나가던 것(태블릿 가로, 2026-11-30)과 화면 폭별 넘침 규칙을 없앴다. */
+  flex-wrap: wrap;
+  gap: var(--space-2);
   border-color: var(--line);
   padding: 0 0 var(--space-2);
-}
-
-/* 명령줄 내용은 옆으로 미는 줄 하나(.scroll-row, useScrollRow) — 좁은 화면에서 버튼이 상자 밖으로 삐져나가던 것
-   (태블릿 가로 1024px, 2026-11-30)과 화면 폭마다 따로 두던 넘침 규칙을 이 한 줄로 바꿨다. 단축키 안내 카드는 줄 밖(명령줄 기준). */
-.bp-command-scroll {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 /* 셸프가 화면 하단 플로팅으로 바뀐 뒤에도 안내가 아래(화면 밖)로 열리며 '눌렀는데
@@ -2374,31 +2373,12 @@ html[data-reduce-motion] .bp-send {
 .bp-tool-deck {
   grid-column: 1;
   grid-row: 2;
-  flex-wrap: nowrap;
+  /* 묶음(도구·도형·색)은 자리가 모자라면 다음 줄로 넘어간다 — 옆으로 밀어야 보이는 것이 없다(2026-11-30 소유자). */
+  flex-wrap: wrap;
   gap: var(--space-2);
   /* 그룹 박스 높이 통일(조화) — center면 굵기(2행) 그룹만 크고 나머지는 위아래가 떠 보였다. */
   align-items: stretch;
   padding: var(--space-1) 0;
-  /* 넘치면 옆으로 민다 — .scroll-row(아래)가 맡는다. */
-}
-
-/* ── 옆으로 미는 줄 한 길(useScrollRow) ── 스크롤바는 전역에서 숨기므로, 더 있는 쪽 끝을 흐리게 지워 '더 있다'를 알린다
-   (data-more는 훅이 넘칠 때만 단다). 세로 휠도 훅이 가로 밀기로 바꾼다. 새로 미는 줄을 만들면 이 클래스와 훅만 붙인다. */
-.scroll-row {
-  --scroll-row-fade: 28px;
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-inline: contain;
-}
-.scroll-row[data-more="end"] {
-  mask-image: linear-gradient(to right, #000 calc(100% - var(--scroll-row-fade)), transparent);
-}
-.scroll-row[data-more="start"] {
-  mask-image: linear-gradient(to left, #000 calc(100% - var(--scroll-row-fade)), transparent);
-}
-.scroll-row[data-more="both"] {
-  mask-image: linear-gradient(to right, transparent, #000 var(--scroll-row-fade), #000 calc(100% - var(--scroll-row-fade)), transparent);
 }
 
 .bp-tool-group,
@@ -2509,6 +2489,61 @@ html[data-reduce-motion] .bp-send {
 .bp-colors .bp-color:nth-of-type(2) {
   position: relative;
   margin-right: var(--space-2);
+}
+
+/* 색 판은 두 가지 모양뿐: 한 줄에 도구·도형·색이 다 들어가는 넓은 줄(1424px~)에서만 한 줄 18칸, 그 밖에는 9칸 × 2줄
+   (17색 + 직접 고르기 = 18칸이라 줄이 딱 맞는다). 두 줄 판에서는 칸이 어긋나지 않게 묶음 사이 헤어라인·넓힌 틈을 뺀다. */
+@container bp-toolbar (max-width: 1423px) {
+  .bp-colors {
+    display: grid;
+    grid-template-columns: repeat(9, 32px);
+    gap: var(--space-1) var(--space-2);
+    align-content: center;
+  }
+
+  .bp-current-color,
+  .bp-colors .bp-color:nth-of-type(2) {
+    margin-right: 0;
+  }
+
+  .bp-current-color::after,
+  .bp-colors .bp-color:nth-of-type(2)::after {
+    content: none;
+  }
+}
+
+/* 좁은 줄(휴대폰 가로)에서는 명령 버튼을 그림만 — 이름은 화면 낭독용으로 남긴다(지우면 버튼 이름이 사라진다). */
+@container bp-toolbar (max-width: 700px) {
+  .bp-command-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .bp-command-button {
+    position: relative;
+    padding-inline: 0;
+  }
+}
+
+/* 낮거나 좁은 화면(휴대폰 세로·가로)만 예외 — 줄바꿈하면 도구 줄이 화면의 절반을 넘어 그림 자리가 사라진다(실측: 390×844에서
+   그림 자리 20px). 여기서는 도구·도형·색을 한 줄에 두고 그 줄만 옆으로 민다(예전 방식). 명령줄은 여기서도 줄바꿈이라
+   단축키 안내 카드가 잘리지 않는다. 경계는 이 한 곳 — 검사 표(broadcast-toolbar-rows)의 '낮은 화면' 줄과 같다. */
+@media (max-width: 640px), (max-height: 560px) {
+  .bp-tool-deck {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-inline: contain;
+  }
+
+  .bp-colors {
+    display: flex;
+    flex-wrap: nowrap;
+  }
 }
 
 /* 굵기 — 스크롤 덱이 아니라 명령줄(상태 텍스트 오른쪽) 고정 자리(사용자 요청).
@@ -2749,7 +2784,6 @@ html[data-reduce-motion] .bp-layer-add:active {
 
   .bp-toolbar {
     right: var(--space-3);
-    left: var(--space-3);
   }
 
   .bp-board {
@@ -2850,7 +2884,6 @@ html[data-reduce-motion] .bp-layer-add:active {
     right: var(--space-2);
     bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
     left: var(--space-2);
-    max-height: var(--broadcast-shelf-height);
     border-radius: var(--r-lg);
   }
 

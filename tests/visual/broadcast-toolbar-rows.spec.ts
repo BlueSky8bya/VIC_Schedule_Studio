@@ -1,16 +1,20 @@
 import { expect, test } from "@playwright/test";
 
-// 그림판 도구 줄 불변식(2026-11-30 소유자: "도구 줄이 잘려 보인다 — 구조적으로, 처음부터 안 생기게").
+// 그림판 도구 줄 불변식(UI-54, 2026-11-30 소유자: "잘려 보인다 — 구조적으로, 처음부터 안 생기게", "색도 안 밀고 다 보이게").
 // 화면 폭마다 따로 검사하지 않는다. 어떤 폭에서든:
-//  R1 도구 줄 상자 밖으로 아무것도 삐져나가지 않는다(안의 모든 묶음이 상자 안).
-//  R2 한 줄에 다 못 담으면 그 줄은 '옆으로 미는 줄'이고, 더 있는 쪽을 알린다(data-more) — 그냥 잘려 보이지 않는다.
-//  R3 끝까지 밀면 마지막 것이 온전히 보이고, 알림은 반대쪽으로 바뀐다.
-//  R4 마우스 세로 휠로도 밀린다(스크롤바를 숨기므로 휠이 유일한 길이다).
+//  R1 도구 줄의 모든 버튼이 도구 줄 상자와 화면 안에 온전히 있다(밀어야 보이는 것·잘린 것·삐져나간 것 없음).
+//  R2 도구 줄 안에 옆으로 미는 줄이 없다(내용 폭 ≤ 보이는 폭).
+//  R3 도구 줄이 다른 것을 가리지 않는다 — 그림 자리·달력 카드·레이어 칸과 겹치지 않는다(줄이 늘어 높아져도).
+//  R4 색은 전부 한눈에: 색 칸 18개(17색 + 직접 고르기)가 모두 보이고, 줄마다 칸 수가 같다(외톨이 칸 없음).
 //  R5 도구 줄에서 여는 안내 카드(단축키)는 화면 안에 다 들어온다 — 제목·닫기 버튼이 화면 밖으로 잘리지 않는다.
-// 새 화면 폭·새 줄은 표에 한 줄.
+//  R6 그림 그릴 자리가 남는다 — 도구 줄·달력·레이어에 가려지지 않고 보이는 그림 자리가 세로 150px 이상.
+// 낮은 화면(휴대폰 세로·가로)은 예외 하나: 줄바꿈하면 R6을 못 지키므로 도구·도형·색 줄만 옆으로 민다(R1·R2·R4에서 그 줄 제외).
+// 새 화면 폭은 표에 한 줄.
 
-const WIDTHS = [
-  { name: "휴대폰 가로", width: 600, height: 900 },
+const WIDTHS: { name: string; width: number; height: number; low?: boolean }[] = [
+  { name: "낮은 화면: 휴대폰 세로", width: 390, height: 844, low: true },
+  { name: "낮은 화면: 휴대폰 가로", width: 844, height: 390, low: true },
+  { name: "작은 태블릿 세로", width: 700, height: 1000 },
   { name: "태블릿 세로", width: 820, height: 1180 },
   { name: "태블릿 가로", width: 1024, height: 768 },
   { name: "노트북", width: 1440, height: 900 },
@@ -25,74 +29,78 @@ for (const v of WIDTHS) {
     await page.getByRole("button", { name: "일정 그림판" }).first().click();
     await page.locator(".broadcast-panel").waitFor();
     await page.setViewportSize({ width: v.width, height: v.height });
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(600);
 
-    const measure = () =>
-      page.evaluate(() => {
-        const bar = document.querySelector<HTMLElement>(".bp-toolbar")!;
-        const box = bar.getBoundingClientRect();
-        const out: string[] = [];
-        for (const el of Array.from(bar.querySelectorAll<HTMLElement>(":scope > *, .scroll-row"))) {
-          const r = el.getBoundingClientRect();
-          if (r.width === 0) continue;
-          if (r.left < box.left - 1 || r.right > box.right + 1) out.push(`${el.className.split(" ")[0]} ${Math.round(r.left)}~${Math.round(r.right)} (상자 ${Math.round(box.left)}~${Math.round(box.right)})`);
+    const r = await page.evaluate((low) => {
+      const bar = document.querySelector<HTMLElement>(".bp-toolbar")!;
+      const box = bar.getBoundingClientRect();
+      const v: string[] = [];
+      const name = (el: Element) => el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 12) ?? el.className;
+      // R1
+      const buttons = Array.from(bar.querySelectorAll<HTMLElement>("button")).filter((b) => !b.closest(".bp-kbd-help") && !(low && b.closest(".bp-tool-deck")));
+      for (const b of buttons) {
+        const q = b.getBoundingClientRect();
+        if (q.width === 0 || q.height === 0) v.push(`R1 '${name(b)}' 버튼이 안 보인다`);
+        else if (q.left < box.left - 0.5 || q.right > box.right + 0.5 || q.top < box.top - 0.5 || q.bottom > box.bottom + 0.5) v.push(`R1 '${name(b)}' 버튼이 도구 줄 밖이다`);
+        else if (q.left < 0 || q.right > innerWidth || q.top < 0 || q.bottom > innerHeight) v.push(`R1 '${name(b)}' 버튼이 화면 밖이다`);
+      }
+      // R2
+      for (const el of [bar, ...Array.from(bar.querySelectorAll<HTMLElement>(".bp-command-bar, .bp-tool-deck, .bp-tool-group, .bp-colors, .bp-command-actions, .bp-command-widths"))]) {
+        if (low && el.matches(".bp-tool-deck")) continue;
+        if (el.scrollWidth - el.clientWidth > 1) v.push(`R2 ${el.className.split(" ")[0]} 내용이 ${el.scrollWidth - el.clientWidth}px 넘친다`);
+      }
+      // R3
+      const hits = (sel: string, label: string) => {
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>(sel))) {
+          const q = el.getBoundingClientRect();
+          if (q.width === 0 || q.height === 0) continue;
+          const overlapX = Math.min(q.right, box.right) - Math.max(q.left, box.left);
+          const overlapY = Math.min(q.bottom, box.bottom) - Math.max(q.top, box.top);
+          if (overlapX > 1 && overlapY > 1) v.push(`R3 도구 줄이 ${label}을(를) ${Math.round(overlapY)}px 가린다`);
         }
-        const rows = Array.from(bar.querySelectorAll<HTMLElement>(".scroll-row")).map((el) => {
-          const last = el.lastElementChild!.getBoundingClientRect();
-          const r = el.getBoundingClientRect();
-          return { name: el.className.split(" ")[0], over: el.scrollWidth - el.clientWidth > 1, more: el.dataset.more ?? null, left: el.scrollLeft, lastIn: last.right <= r.right + 1 };
-        });
-        // 미는 줄이 아닌데 넘치는 것(잘림·삐져나감의 다른 모양)
-        for (const el of Array.from(bar.querySelectorAll<HTMLElement>(":scope > *:not(.scroll-row)"))) {
-          if (el.scrollWidth - el.clientWidth > 1 && getComputedStyle(el).overflowX === "visible") out.push(`${el.className.split(" ")[0]} 내용이 ${el.scrollWidth - el.clientWidth}px 넘친다`);
-        }
-        return { out, rows };
-      });
+      };
+      hits(".bp-board", "그림 자리");
+      hits(".bp-picker", "달력 카드");
+      hits(".bp-layers-panel", "레이어 칸");
+      // R4
+      const cells = Array.from(bar.querySelectorAll<HTMLElement>(".bp-colors > *")).filter((c) => c.getBoundingClientRect().width > 0);
+      const rows = new Map<number, number>();
+      for (const c of cells) {
+        const y = Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2);
+        rows.set(y, (rows.get(y) ?? 0) + 1);
+      }
+      const counts = [...rows.values()];
+      if (cells.length !== 18) v.push(`R4 색 칸이 ${cells.length}개다(18개여야 한다)`);
+      if (!low && new Set(counts).size > 1) v.push(`R4 색 줄마다 칸 수가 다르다(${counts.join(", ")})`);
+      // R6 — 그림 자리 가운데 세로줄을 4px씩 짚어, 맨 위에 그림 자리가 보이는 높이를 센다.
+      const board = document.querySelector<HTMLElement>(".bp-board")!;
+      const bq = board.getBoundingClientRect();
+      let seen = 0;
+      for (let y = Math.max(0, bq.top); y < Math.min(innerHeight, bq.bottom); y += 4) {
+        const hit = document.elementFromPoint(bq.left + bq.width / 2, y);
+        if (hit && board.contains(hit)) seen += 4;
+      }
+      if (seen < 150) v.push(`R6 보이는 그림 자리가 세로 ${seen}px뿐이다(150px 이상이어야 한다)`);
+      return { v, buttons: buttons.length, toolbarH: Math.round(box.height), colorRows: counts.length, seen };
+    }, Boolean(v.low));
+    expect(r.buttons, "버튼이 있어야 빈 검사가 아니다").toBeGreaterThan(v.low ? 8 : 20);
+    expect(r.v, r.v.join("\n")).toEqual([]);
+    console.log(`[toolbar] ${v.name}: 도구 줄 ${r.toolbarH}px · 색 ${r.colorRows}줄 · 그림 자리 ${r.seen}px`);
 
-    const first = await measure();
-    expect(first.out, `R1 ${first.out.join(" / ")}`).toEqual([]);
-    expect(first.rows.length, "미는 줄이 있어야 한다").toBeGreaterThan(0);
-    for (const row of first.rows) {
-      if (row.over) expect(row.more, `R2 ${row.name}: 넘치는데 알림이 없다`).toBe("end");
-      else expect(row.more, `R2 ${row.name}: 안 넘치는데 알림이 있다`).toBeNull();
-    }
     // R5
-    const row = page.locator(".bp-command-scroll");
-    await row.evaluate((el) => (el.scrollLeft = el.scrollWidth));
     await page.locator(".bp-command-button", { hasText: "단축키" }).click();
     const help = page.locator(".bp-kbd-help");
     await expect(help).toBeVisible();
     await page.waitForTimeout(300);
     const card = await help.evaluate((el) => {
-      const r = el.getBoundingClientRect();
+      const q = el.getBoundingClientRect();
       const c = el.querySelector(".bp-kbd-close")!.getBoundingClientRect();
       const hit = document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2);
-      return { top: r.top, left: r.left, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight, closeHit: Boolean(hit && el.contains(hit)) };
+      return { top: q.top, left: q.left, right: q.right, vw: innerWidth, closeHit: Boolean(hit && el.contains(hit)) };
     });
     expect(card.top, "R5 안내 카드 위가 화면 안").toBeGreaterThanOrEqual(0);
     expect(card.left, "R5 안내 카드 왼쪽이 화면 안").toBeGreaterThanOrEqual(0);
     expect(card.right, "R5 안내 카드 오른쪽이 화면 안").toBeLessThanOrEqual(card.vw);
     expect(card.closeHit, "R5 닫기 버튼이 눌린다").toBe(true);
-    await page.locator(".bp-kbd-close").click();
-    await row.evaluate((el) => (el.scrollLeft = 0));
-    await page.waitForTimeout(150);
-
-    const deck = page.locator(".bp-tool-deck");
-    const over = first.rows.find((r) => r.name === "bp-tool-deck")!.over;
-    if (over) {
-      // R4
-      const b = (await deck.boundingBox())!;
-      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-      await page.mouse.wheel(0, 240);
-      await page.waitForTimeout(200);
-      const wheeled = (await measure()).rows.find((r) => r.name === "bp-tool-deck")!;
-      expect(wheeled.left, "R4 세로 휠로 밀려야 한다").toBeGreaterThan(0);
-      // R3
-      await deck.evaluate((el) => (el.scrollLeft = el.scrollWidth));
-      await page.waitForTimeout(200);
-      const end = (await measure()).rows.find((r) => r.name === "bp-tool-deck")!;
-      expect(end.lastIn, "R3 끝까지 밀면 마지막 것이 온전히 보인다").toBe(true);
-      expect(end.more, "R3 끝에서는 앞쪽에 더 있다고 알린다").toBe("start");
-    }
   });
 }

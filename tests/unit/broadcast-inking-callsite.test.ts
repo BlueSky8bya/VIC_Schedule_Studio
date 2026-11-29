@@ -231,13 +231,11 @@ describe("broadcast inking callsite contracts", () => {
 
     expect(toolbar).toContain('className="bp-command-bar"');
     expect(toolbar).toContain('className="bp-command-status"');
-    // 두 줄 모두 '옆으로 미는 줄' 한 길(UI-54) — 넘쳐도 상자 밖으로 나가지 않고, 넘침 규칙을 따로 두지 않는다.
-    expect(toolbar).toContain('className="bp-tool-deck scroll-row" ref={toolDeckRef}');
-    expect(toolbar).toContain('className="bp-command-scroll scroll-row" ref={commandRowRef}');
+    expect(toolbar).toContain('className="bp-tool-deck"');
     // 굵기는 스크롤 덱이 아니라 명령줄 고정 자리(상태 텍스트 오른쪽) — 사용자 결정(2026-07-31).
     expect(toolbar).toContain('className="bp-command-widths"');
     expect(toolbar.indexOf('className="bp-command-widths"')).toBeLessThan(
-      toolbar.indexOf('className="bp-tool-deck scroll-row"')
+      toolbar.indexOf('className="bp-tool-deck"')
     );
     expect(toolbar).toContain('className="bp-tool-group bp-color-group"');
     expect(toolbar).toContain('aria-label="굵기"');
@@ -252,9 +250,15 @@ describe("broadcast inking callsite contracts", () => {
     expect(panelCss).toContain(".bp-command-bar");
     expect(panelCss).toContain(".bp-tool-deck");
     expect(panelCss).toMatch(/\.bp-tool-deck\s*\{[^}]*min-width: 0/s);
-    expect(panelCss).toMatch(/\.scroll-row\s*\{[^}]*overflow-x: auto/s);
-    // 명령줄·버튼 묶음에 화면 폭별 넘침 규칙을 다시 박지 않는다.
-    expect(panelCss).not.toMatch(/\.bp-command-(bar|actions)\s*\{[^}]*overflow-x/s);
+    // 도구 줄은 밀지 않는다(UI-54) — 모자라면 줄바꿈하고, 그 높이는 재서 넘긴다. 넘침(스크롤) 규칙을 다시 박지 않는다.
+    // 예외는 한 곳(낮은 화면 블록)뿐 — 그 블록을 뺀 나머지에는 없어야 한다.
+    const lowScreen = "@media (max-width: 640px), (max-height: 560px) {";
+    expect(panelCss.split(lowScreen)).toHaveLength(2);
+    const [beforeLow, fromLow] = panelCss.split(lowScreen);
+    const rest = beforeLow + fromLow.slice(fromLow.indexOf("\n}\n") + 3);
+    expect(rest).not.toMatch(/\.bp-(command-bar|command-actions|tool-deck|colors)\s*\{[^}]*overflow-x/s);
+    expect(panelCss).toMatch(/\.bp-tool-deck\s*\{[^}]*flex-wrap: wrap/s);
+    expect(panelSource).toContain('useReservedHeight<HTMLDivElement>(".broadcast-panel", "--broadcast-shelf-height")');
   });
 
   it("opens custom color without changing context and restores preview context on cancel", () => {

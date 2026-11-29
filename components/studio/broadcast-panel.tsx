@@ -116,7 +116,7 @@ import {
 } from "@/lib/broadcast/image-mask";
 import { floodFill, parseHexColor } from "@/lib/broadcast/flood-fill";
 import { inkContrast } from "@/lib/tags/color-tone";
-import { useScrollRow } from "@/lib/ui/use-scroll-row";
+import { useReservedHeight } from "@/lib/ui/use-reserved-height";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 // 판서 팔레트 17색(그림판식 2줄 트레이) + 마지막 칸 '직접 고르기'(네이티브 색상판).
@@ -3850,8 +3850,8 @@ export function BroadcastPanel({
   // 수식키 조합·입력 칸 타이핑·색 팝오버 열림 중엔 무시. capture 단계로 등록해
   // ? 안내가 열려 있을 때의 Esc를 메인 핸들러(선택 해제/창 닫기)보다 먼저 소비한다.
   const [kbdHelp, setKbdHelp] = useState(false);
-  const commandRowRef = useScrollRow<HTMLDivElement>();
-  const toolDeckRef = useScrollRow<HTMLDivElement>();
+  // 도구 줄은 좁으면 줄바꿈되어 위로 자란다 — 그림 자리·옆 기둥이 비워 둘 높이는 실제 높이를 따른다.
+  const shelfRef = useReservedHeight<HTMLDivElement>(".broadcast-panel", "--broadcast-shelf-height");
   useEffect(() => {
     const TOOL_KEYS: Record<string, BroadcastTool> = {
       v: "select",
@@ -4110,158 +4110,155 @@ export function BroadcastPanel({
 
       {/* Clip Studio 문법(연구 아카이브 §7): 빠른 명령과 현재 상태, 도구, 속성·색을
           서로 다른 역할로 읽히게 한다. role은 group — 일반 Tab 이동 계약을 유지한다. */}
-      <div className="bp-toolbar" role="group" aria-label="판서 작업대">
+      <div className="bp-toolbar" role="group" aria-label="판서 작업대" ref={shelfRef}>
         <div className="bp-command-bar">
-          {/* 옆으로 미는 줄(useScrollRow) — 좁으면 상자 밖으로 삐져나가지 않고 이 안에서 민다. 단축키 안내 카드는 잘리지 않게 줄 밖에 둔다. */}
-          <div className="bp-command-scroll scroll-row" ref={commandRowRef}>
-            <div className="bp-command-status" aria-live="polite">
-              <span>현재 작업</span>
-              <strong>
-                <i aria-hidden="true" style={{ background: penColor }} />
-                {TOOL_LABELS[tool]}
-              </strong>
-              <em>
-                펜 설정 {penWidth}px · {activeLayerName}
-              </em>
-            </div>
-            {/* 굵기 — 스크롤 덱 끝에 있어 매번 가로 스크롤이 필요했다(사용자 지적). 상태 텍스트
-                바로 오른쪽 고정 자리로 이동: 항상 보이고, '펜 설정 Npx' 표기와도 붙어 읽힌다. */}
-            <div
-              aria-label="굵기"
-              className="bp-command-widths"
-              role="group"
-              title="굵기 줄이기/키우기 ([ / ])"
-            >
-              {PEN_WIDTHS.map((w) => (
-                <button
-                  aria-label={`굵기 ${w}px`}
-                  aria-pressed={penWidth === w}
-                  className={`bp-width${penWidth === w ? " on" : ""}`}
-                  key={w}
-                  type="button"
-                  onClick={() => {
-                    hapticTick();
-                    setPenWidth(w);
-                    // 굵기를 골랐다 = 판서 의도. 일정/선택 상태면 최근 그림 레이어의 펜으로,
-                    // 이미 굵기를 쓰는 형광펜·지우개·도형이면 그 도구를 그대로 유지한다.
-                    activateDrawingTool(toolAfterInkWidthPick(tool));
-                  }}
-                 data-act="bp-width">
-                  {/* 점도 현재 펜 색 — 굵기 고르는 자리에서 색·굵기를 한 번에 확인. */}
-                  <i
-                    style={{
-                      width: Math.min(w + 2, 16),
-                      height: Math.min(w + 2, 16),
-                      background: penColor,
-                      boxShadow: "0 0 0 1px var(--ink-soft)"
-                    }}
-                  />
-                  <span>{w}</span>
-                </button>
-              ))}
-            </div>
-            {/* 선택 정렬(2개 이상 선택 시) — 굵기 오른쪽 같은 줄(사용자 요청). 스크롤 덱이 아니라
-                항상 보이는 명령줄이라 정렬하러 내려갈 필요가 없다. */}
-            {tool === "select" && colSel.size >= 2 ? (
-              <div aria-label={`선택 정렬 (${colSel.size}개)`} className="bp-command-align" role="group">
-                <button
-                  aria-label="위 맞춤"
-                  className="bp-command-button"
-                  type="button"
-                  onClick={() => alignSelected("top")}
-                 data-act="위 맞춤">
-                  <AlignStartHorizontal aria-hidden="true" size={16} />
-                  <span>위 맞춤</span>
-                </button>
-                <button
-                  aria-label="세로 중앙 맞춤"
-                  className="bp-command-button"
-                  title="세로 중앙 맞춤"
-                  type="button"
-                  onClick={() => alignSelected("middle")}
-                 data-act="세로 중앙 맞춤">
-                  <AlignCenterHorizontal aria-hidden="true" size={16} />
-                  <span>세로 중앙</span>
-                </button>
-                <button
-                  aria-label="왼쪽 맞춤"
-                  className="bp-command-button"
-                  title="왼쪽 맞춤"
-                  type="button"
-                  onClick={() => alignSelected("left")}
-                 data-act="왼쪽 맞춤">
-                  <AlignStartVertical aria-hidden="true" size={16} />
-                  <span>왼쪽</span>
-                </button>
-                <button
-                  aria-label="오른쪽 맞춤"
-                  className="bp-command-button"
-                  title="오른쪽 맞춤"
-                  type="button"
-                  onClick={() => alignSelected("right")}
-                 data-act="오른쪽 맞춤">
-                  <AlignEndVertical aria-hidden="true" size={16} />
-                  <span>오른쪽</span>
-                </button>
-                <button
-                  aria-label="가로 균등 간격"
-                  className="bp-command-button"
-                  title="가로 균등 간격"
-                  type="button"
-                  onClick={() => alignSelected("distribute-x")}
-                 data-act="가로 균등 간격">
-                  <AlignHorizontalDistributeCenter aria-hidden="true" size={16} />
-                  <span>가로 균등</span>
-                </button>
-              </div>
-            ) : null}
-            <div className="bp-command-actions" role="group" aria-label="작업 기록">
+          <div className="bp-command-status" aria-live="polite">
+            <span>현재 작업</span>
+            <strong>
+              <i aria-hidden="true" style={{ background: penColor }} />
+              {TOOL_LABELS[tool]}
+            </strong>
+            <em>
+              펜 설정 {penWidth}px · {activeLayerName}
+            </em>
+          </div>
+          {/* 굵기 — 스크롤 덱 끝에 있어 매번 가로 스크롤이 필요했다(사용자 지적). 상태 텍스트
+              바로 오른쪽 고정 자리로 이동: 항상 보이고, '펜 설정 Npx' 표기와도 붙어 읽힌다. */}
+          <div
+            aria-label="굵기"
+            className="bp-command-widths"
+            role="group"
+            title="굵기 줄이기/키우기 ([ / ])"
+          >
+            {PEN_WIDTHS.map((w) => (
               <button
-                className="bp-command-button"
-                disabled={!histRef.current.canUndo()}
-                title="획·카드 배치·날짜·레이어 실행 취소 (Ctrl+Z)"
-                type="button"
-                onClick={doUndo}
-               data-act="실행 취소">
-                <Undo2 aria-hidden="true" size={16} />
-                <span>실행 취소</span>
-              </button>
-              <button
-                className="bp-command-button"
-                disabled={!histRef.current.canRedo()}
-                title="다시 실행 (Ctrl+Shift+Z)"
-                type="button"
-                onClick={doRedo}
-               data-act="다시 실행">
-                <Redo2 aria-hidden="true" size={16} />
-                <span>다시 실행</span>
-              </button>
-              <button
-                aria-label={clearArmed ? "한 번 더 누르면 전체 지우기" : "전체 지우기"}
-                className={`bp-command-button danger${clearArmed ? " armed" : ""}`}
-                disabled={store.strokes().length === 0 && !store.canRedo() && !clearArmed}
-                title="전체 지우기 — 두 번 눌러 실행, 되돌릴 수 없음"
-                type="button"
-                onClick={doClearAll}
-               data-act="판서 전체 지우기">
-                <Trash2 aria-hidden="true" size={16} />
-                <span>{clearArmed ? "확실해요?" : "전체 지우기"}</span>
-              </button>
-              {/* 단축키 안내 — 그림판 도움말 레퍼런스: 키 → 동작 두 열 목록. ?로도 토글. */}
-              <button
-                aria-expanded={kbdHelp}
-                className={`bp-command-button${kbdHelp ? " on" : ""}`}
-                title="단축키 안내 (?)"
+                aria-label={`굵기 ${w}px`}
+                aria-pressed={penWidth === w}
+                className={`bp-width${penWidth === w ? " on" : ""}`}
+                key={w}
                 type="button"
                 onClick={() => {
                   hapticTick();
-                  setKbdHelp((v) => !v);
+                  setPenWidth(w);
+                  // 굵기를 골랐다 = 판서 의도. 일정/선택 상태면 최근 그림 레이어의 펜으로,
+                  // 이미 굵기를 쓰는 형광펜·지우개·도형이면 그 도구를 그대로 유지한다.
+                  activateDrawingTool(toolAfterInkWidthPick(tool));
                 }}
-               data-act="단축키 안내 (?)">
-                <Keyboard aria-hidden="true" size={16} />
-                <span>단축키</span>
+               data-act="bp-width">
+                {/* 점도 현재 펜 색 — 굵기 고르는 자리에서 색·굵기를 한 번에 확인. */}
+                <i
+                  style={{
+                    width: Math.min(w + 2, 16),
+                    height: Math.min(w + 2, 16),
+                    background: penColor,
+                    boxShadow: "0 0 0 1px var(--ink-soft)"
+                  }}
+                />
+                <span>{w}</span>
+              </button>
+            ))}
+          </div>
+          {/* 선택 정렬(2개 이상 선택 시) — 굵기 오른쪽 같은 줄(사용자 요청). 스크롤 덱이 아니라
+              항상 보이는 명령줄이라 정렬하러 내려갈 필요가 없다. */}
+          {tool === "select" && colSel.size >= 2 ? (
+            <div aria-label={`선택 정렬 (${colSel.size}개)`} className="bp-command-align" role="group">
+              <button
+                aria-label="위 맞춤"
+                className="bp-command-button"
+                type="button"
+                onClick={() => alignSelected("top")}
+               data-act="위 맞춤">
+                <AlignStartHorizontal aria-hidden="true" size={16} />
+                <span>위 맞춤</span>
+              </button>
+              <button
+                aria-label="세로 중앙 맞춤"
+                className="bp-command-button"
+                title="세로 중앙 맞춤"
+                type="button"
+                onClick={() => alignSelected("middle")}
+               data-act="세로 중앙 맞춤">
+                <AlignCenterHorizontal aria-hidden="true" size={16} />
+                <span>세로 중앙</span>
+              </button>
+              <button
+                aria-label="왼쪽 맞춤"
+                className="bp-command-button"
+                title="왼쪽 맞춤"
+                type="button"
+                onClick={() => alignSelected("left")}
+               data-act="왼쪽 맞춤">
+                <AlignStartVertical aria-hidden="true" size={16} />
+                <span>왼쪽</span>
+              </button>
+              <button
+                aria-label="오른쪽 맞춤"
+                className="bp-command-button"
+                title="오른쪽 맞춤"
+                type="button"
+                onClick={() => alignSelected("right")}
+               data-act="오른쪽 맞춤">
+                <AlignEndVertical aria-hidden="true" size={16} />
+                <span>오른쪽</span>
+              </button>
+              <button
+                aria-label="가로 균등 간격"
+                className="bp-command-button"
+                title="가로 균등 간격"
+                type="button"
+                onClick={() => alignSelected("distribute-x")}
+               data-act="가로 균등 간격">
+                <AlignHorizontalDistributeCenter aria-hidden="true" size={16} />
+                <span>가로 균등</span>
               </button>
             </div>
+          ) : null}
+          <div className="bp-command-actions" role="group" aria-label="작업 기록">
+            <button
+              className="bp-command-button"
+              disabled={!histRef.current.canUndo()}
+              title="획·카드 배치·날짜·레이어 실행 취소 (Ctrl+Z)"
+              type="button"
+              onClick={doUndo}
+             data-act="실행 취소">
+              <Undo2 aria-hidden="true" size={16} />
+              <span>실행 취소</span>
+            </button>
+            <button
+              className="bp-command-button"
+              disabled={!histRef.current.canRedo()}
+              title="다시 실행 (Ctrl+Shift+Z)"
+              type="button"
+              onClick={doRedo}
+             data-act="다시 실행">
+              <Redo2 aria-hidden="true" size={16} />
+              <span>다시 실행</span>
+            </button>
+            <button
+              aria-label={clearArmed ? "한 번 더 누르면 전체 지우기" : "전체 지우기"}
+              className={`bp-command-button danger${clearArmed ? " armed" : ""}`}
+              disabled={store.strokes().length === 0 && !store.canRedo() && !clearArmed}
+              title="전체 지우기 — 두 번 눌러 실행, 되돌릴 수 없음"
+              type="button"
+              onClick={doClearAll}
+             data-act="판서 전체 지우기">
+              <Trash2 aria-hidden="true" size={16} />
+              <span>{clearArmed ? "확실해요?" : "전체 지우기"}</span>
+            </button>
+            {/* 단축키 안내 — 그림판 도움말 레퍼런스: 키 → 동작 두 열 목록. ?로도 토글. */}
+            <button
+              aria-expanded={kbdHelp}
+              className={`bp-command-button${kbdHelp ? " on" : ""}`}
+              title="단축키 안내 (?)"
+              type="button"
+              onClick={() => {
+                hapticTick();
+                setKbdHelp((v) => !v);
+              }}
+             data-act="단축키 안내 (?)">
+              <Keyboard aria-hidden="true" size={16} />
+              <span>단축키</span>
+            </button>
           </div>
           {kbdHelp ? (
             <div className="bp-kbd-help" role="dialog" aria-label="단축키 안내">
@@ -4314,7 +4311,7 @@ export function BroadcastPanel({
             </div>
           ) : null}
         </div>
-        <div className="bp-tool-deck scroll-row" ref={toolDeckRef}>
+        <div className="bp-tool-deck">
           <div className="bp-tool-group" role="group" aria-label="도구">
             {/* 채우기·스포이드도 '무엇으로 칠할지'를 고르는 일이라 도구와 한 상자에 둔다
                 (사용자 결정) — 색 팔레트 옆에 따로 서 있으면 도구를 두 군데서 찾게 된다.
