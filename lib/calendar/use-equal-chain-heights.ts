@@ -992,7 +992,10 @@ export function chainTiltGroup(card: HTMLElement): ChainTiltGroup | "skip" | nul
 // wrapLeft/wrapRight = 토→일 줄바뀜으로 다음 줄과 맞닿은 끝 — 그 세로변은 고른 테두리·손 올림 빛과 같이 아예 긋지 않는다
 // (openOutlineParts — 세 표시가 같은 '맞닿은 변' 규칙을 쓴다).
 export type CardAntEdges = { joinLeft: boolean; joinRight: boolean; wrapLeft?: boolean; wrapRight?: boolean };
-export function cardAntsPath(box: Box, edges: CardAntEdges, radius: number, grow = 3, inset = 1.5): string {
+// grow = COPY_GROW: 고른 테두리(카드 밖 0.5~3px)의 **바로 바깥**(3.25~5.25px)에 선다 — 복사한 카드는 대개 고른 카드이기도 해서
+// 같은 자리에 그리면 파란 점선과 초록 점선이 한 줄에 섞여 보였다(2026-11-30 소유자). 카드 사이 틈(5px~)은 넘지 않는다.
+export const COPY_GROW = 4.25;
+export function cardAntsPath(box: Box, edges: CardAntEdges, radius: number, grow = COPY_GROW, inset = 1.5): string {
   const left = edges.joinLeft ? box.left + inset : box.left - grow;
   const right = edges.joinRight ? box.right - inset : box.right + grow;
   const top = box.top - grow;
