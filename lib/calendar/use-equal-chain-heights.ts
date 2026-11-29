@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import { samplePath } from "@/lib/calendar/path-samples";
+import { afterMotion, motionBusy } from "@/lib/ui/motion-gate";
 
 // 화면 px ÷ 레이아웃 px — 포스터 표면은 transform으로, 편집실은 CSS zoom으로 줄어 있다.
 function scaleOf(el: HTMLElement): number {
@@ -434,7 +436,7 @@ function liftSliding(root: HTMLElement) {
   }
 }
 
-// 활주가 끝나기를 기다리는 '새로 이어짐' 빛(drawSteps → draw).
+// 움직임이 끝나기를 기다리는 빛(startSheen) — 달력마다 마지막 것 하나.
 const pendingSheen = new WeakMap<HTMLElement, SheenTarget>();
 
 function drawSteps(root: HTMLElement) {
@@ -568,10 +570,8 @@ function drawSteps(root: HTMLElement) {
           if (!previewing) {
             g.classList.add("is-new");
             g.addEventListener("animationend", () => g?.classList.remove("is-new"), { once: true });
-            // 놓기 활주 중이면 빛은 활주가 끝난 뒤에 — 빛 바퀴는 모양이 바뀔 때마다 외곽을 수천 점 다시 찍어, 카드가 미끄러지는
-            // 매 프레임 그 일을 했다(놓는 순간 끊김의 한 몫, 2026-11-29 실측). 끝나는 프레임에 draw()가 시작한다.
-            if (root.querySelector("[data-flip-sliding]")) pendingSheen.set(root, { key: `b:${key}`, card: from });
-            else startSheen(root, { key: `b:${key}`, card: from });
+            // (놓기 활주 중이면 startSheen이 활주가 끝난 뒤로 미룬다.)
+            startSheen(root, { key: `b:${key}`, card: from });
           }
         }
       }
@@ -1175,8 +1175,22 @@ function allCrowns(root: HTMLElement): HTMLImageElement[] {
   return Array.from(root.querySelectorAll<HTMLImageElement>("img.tier-crown"));
 }
 function startSheen(root: HTMLElement, target: SheenTarget | null) {
-  const cur = sheenRun.get(root);
   if (!target) return; // 손을 떼도 돌던 빛은 한 바퀴를 마저 돈다
+  // 카드가 손에 들려 있거나 미끄러지는 동안엔 켜지 않는다 — 움직임이 끝난 뒤 한 번(lib/ui/motion-gate). 빛은 모양을 따라 그려야 해서
+  // 움직이는 내내 외곽선을 다시 계산하는데, 그 일이 놓는 순간 멈춤의 60%였다(2026-11-29 실측). 손 올림·새로 이어짐 모두 이 한 문을 지난다.
+  if (motionBusy()) {
+    const had = pendingSheen.has(root);
+    pendingSheen.set(root, target);
+    if (!had) {
+      afterMotion(() => {
+        const waitingTarget = pendingSheen.get(root);
+        pendingSheen.delete(root);
+        if (waitingTarget?.card.isConnected) startSheen(root, waitingTarget);
+      });
+    }
+    return;
+  }
+  const cur = sheenRun.get(root);
   if (cur && cur.key === target.key && performance.now() < cur.until) return;
   if (cur) {
     cancelAnimationFrame(cur.raf);
@@ -1299,11 +1313,9 @@ function startLoopSheen(root: HTMLElement, target: SheenTarget) {
   layer.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(SVG_NS, "path");
   path.setAttribute("class", "card-sheen is-loop");
-  const measure = document.createElementNS(SVG_NS, "g");
-  measure.setAttribute("visibility", "hidden");
   const crowns = allCrowns(root);
   const holes = crowns.length > 0 ? crownMask(layer, path) : null;
-  layer.append(measure, path);
+  layer.append(path);
   // 격자 바로 뒤 형제 — 줄을 넘는 빛이 다음 줄 칸에 가리지 않게(고른 테두리 층과 같은 자리).
   root.after(layer);
   const begin = performance.now();
@@ -1331,8 +1343,7 @@ function startLoopSheen(root: HTMLElement, target: SheenTarget) {
     geomKey = key;
     const e = -borderWidthOf(target.card) / 2;
     const parts = loopOrder(blocksNow.map((b) => blockParts(b, local, e)));
-    // 같은 모양이면 지난번에 찍어 둔 점을 그대로 쓴다 — 점 찍기(getPointAtLength 수천 번)는 느린 화면에서 한 번에 0.5초가
-    // 걸려, 같은 묶음에 손을 다시 올릴 때마다 멈칫했다(2026-11-23 실측).
+    // 같은 모양이면 지난번에 찍어 둔 점을 그대로 쓴다.
     const shape = parts.join("|");
     const kept = loopSamples.get(root);
     if (kept && kept.shape === shape) {
@@ -1340,20 +1351,10 @@ function startLoopSheen(root: HTMLElement, target: SheenTarget) {
       lens = kept.lens;
       return;
     }
-    measure.replaceChildren(...parts.map(() => document.createElementNS(SVG_NS, "path")));
-    const els = Array.from(measure.children) as SVGPathElement[];
-    parts.forEach((d, i) => els[i].setAttribute("d", d));
-    lens = els.map((el) => el.getTotalLength());
-    samples = els.map((el, i) => {
-      const pts: { x: number; y: number }[] = [];
-      for (let s = 0; s < lens[i]; s += STEP_PX) {
-        const p = el.getPointAtLength(s);
-        pts.push({ x: p.x, y: p.y });
-      }
-      const p = el.getPointAtLength(lens[i]);
-      pts.push({ x: p.x, y: p.y });
-      return pts;
-    });
+    // 점은 셈으로 찍는다(samplePath) — 화면에 경로를 올려 getPointAtLength로 찍으면 바퀴 하나에 0.05~0.2초가 걸렸다.
+    const sampled = parts.map((d) => samplePath(d, STEP_PX));
+    lens = sampled.map((p) => p.len);
+    samples = sampled.map((p) => p.pts);
     loopSamples.set(root, { shape, samples, lens });
   };
   const step = () => {
@@ -1656,17 +1657,12 @@ export function useEqualChainHeights<T extends HTMLElement>(
       drawRings(root!);
       drawCopyMarks(root!);
       liftSliding(root!);
-      // 끌기가 시작되면 돌던 손 올림 빛은 거둔다(누르는 순간 그 카드에 켜진 빛) — 놓을 자리가 열려 모양이 바뀔 때마다 바퀴를 다시 찍는다.
+      // 움직임이 시작되면 돌던 빛은 거둔다(누르는 순간 그 카드에 켜진 빛) — 모양이 바뀌는 내내 외곽선을 다시 계산하게 된다.
       const running = sheenRun.get(root!);
-      if (running && root!.querySelector(".dragging-src")) {
+      if (running && motionBusy()) {
         cancelAnimationFrame(running.raf);
         running.layer.remove();
         sheenRun.delete(root!);
-      }
-      const waiting = pendingSheen.get(root!);
-      if (waiting && !root!.querySelector("[data-flip-sliding]")) {
-        pendingSheen.delete(root!);
-        if (waiting.card.isConnected) startSheen(root!, waiting);
       }
       observe(); // 반영 끝난 뒤 다시 관찰
     }
@@ -1740,8 +1736,8 @@ export function useEqualChainHeights<T extends HTMLElement>(
     const onOver = (e: PointerEvent) => {
       applyHot(root, stepKeyOf(e.target));
       if (e.pointerType && e.pointerType !== "mouse") return;
-      // 카드를 끄는 동안엔 손 올림 빛을 켜지 않는다 — 유령 밑으로 지나가는 이어진 일정마다 빛이 켜졌고, 놓을 자리가 열려
-      // 모양이 바뀔 때마다 빛 바퀴를 수천 점 다시 찍어 끄는 손이 툭툭 끊겼다(CPU 4배 느림에서 0.45초 묶음의 40%, 2026-11-29 실측).
+      // 카드를 끄는 동안엔 손 올림 빛을 켜지 않는다 — 유령 밑으로 지나가는 이어진 일정마다 빛이 켜졌다(2026-11-29 실측).
+      // (놓은 뒤 미끄러지는 동안 손이 올라간 것은 startSheen이 움직임 뒤로 미룬다.)
       if (root.querySelector(".dragging-src")) return;
       const target = sheenTargetOf(root, e.target);
       const k = target?.key ?? null;

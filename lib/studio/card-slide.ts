@@ -1,4 +1,5 @@
 import { cubicBezier } from "@/lib/calendar/use-equal-chain-heights";
+import { holdMotion } from "@/lib/ui/motion-gate";
 
 // 달력 카드의 '자리 옮김 활주'는 여기 한 곳만 쓴다(UI-52, 2026-11-29 소유자).
 //
@@ -28,6 +29,8 @@ export function slideCards(slides: CardSlide[], scope: HTMLElement): () => void 
     // 활주 중 표시 — 이어진 띠 쪽이 새로 이어진 빛을 활주 뒤로 미룬다(pendingSheen).
     el.dataset.flipSliding = "";
   }
+  // 미끄러지는 동안 급하지 않은 일(빛 계산·화면 훑기)은 문 밖에서 기다린다(lib/ui/motion-gate).
+  const hold = holdMotion(CARD_SLIDE_MS * 4);
   let t0 = -1;
   let raf = 0;
   let stopped = false;
@@ -36,6 +39,7 @@ export function slideCards(slides: CardSlide[], scope: HTMLElement): () => void 
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    hold.release();
     cancelAnimationFrame(raf);
     for (const { el } of slides) {
       el.style.transform = "";

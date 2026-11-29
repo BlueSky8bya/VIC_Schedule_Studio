@@ -142,6 +142,7 @@ import {
 } from "@/lib/calendar/month";
 import { useEqualChainHeights } from "@/lib/calendar/use-equal-chain-heights";
 import { slideCards, type CardSlide } from "@/lib/studio/card-slide";
+import { afterMotion, holdMotion } from "@/lib/ui/motion-gate";
 import { ChainStepLayer, chainDataAttrs, chainStepOut, wrapFadeOf, chainSlim, chainWrapClasses } from "@/lib/calendar/chain-join-view";
 import { getDayMark } from "@/lib/calendar/holidays";
 import {
@@ -2534,6 +2535,9 @@ export function StudioShell({
   // 끌어다 놓은 카드의 활주는 '놓을 자리'에서 출발한다(endEventDrag). 놓을 자리를 못 찾은 예외에서만 여기에 id를 두어
   // 활주를 생략한다 — 기록된 옛 자리에서 출발하면 '원래 위치'에 실물이 다시 나타났다 내려가 유령과 엇갈린다(2026-11-29 실측).
   const flipSkipRef = useRef<string | null>(null);
+  // 묶음째 옮긴 구성원들 — 새 자리에 바로 선다(활주 X). 구성원이 제각각 옛 자리에서 날아오면 날아오는 동안 이어진 일정의
+  // 상자가 흩어진 카드들을 따라 깨진 모양으로 그려진다(불변식 I3가 잡음, 2026-11-29). 자리를 내주는 이웃 카드만 미끄러진다.
+  const flipSkipGroupRef = useRef<Set<string> | null>(null);
 
   // ── A안(방송 가독성): 달력 위 Ctrl+휠 단계 확대(100/125/150/175/200%) — PLAN-20260725-001 M1 ──
   // 브라우저 전체 줌은 CSS viewport 폭을 줄여 640px 경계 아래로 떨어지면 PC에서도 모바일
@@ -2837,11 +2841,19 @@ export function StudioShell({
     measure();
     let cancelled = false;
     let raf = 0;
+    // 카드가 손에 들려 있거나 미끄러지는 동안엔 재지 않는다(lib/ui/motion-gate) — 놓는 순간 '저장 중' 글자 폭이 바뀌어
+    // 이 재기가 활주 한가운데 끼어들었다(상단바를 단계마다 다시 배치해 재는 일이라 가볍지 않다). 끝난 뒤 한 번.
+    let waitingMotion = false;
     const schedule = () => {
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        if (!cancelled) measure();
+      if (raf || waitingMotion) return;
+      waitingMotion = true;
+      afterMotion(() => {
+        waitingMotion = false;
+        if (cancelled || raf) return;
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          if (!cancelled) measure();
+        });
       });
     };
     // 웹폰트가 늦게 오면 글자 폭이 바뀐다 — 준비되면 한 번 더.
@@ -3438,7 +3450,9 @@ export function StudioShell({
     const armed = flipArmedRef.current;
     flipArmedRef.current = false;
     const skipId = armed ? flipSkipRef.current : null;
+    const skipGroup = armed ? flipSkipGroupRef.current : null;
     if (armed) flipSkipRef.current = null;
+    if (armed) flipSkipGroupRef.current = null;
     // 읽기(자리 재기)와 쓰기(되돌림 transform)를 두 바퀴로 나눈다 — 한 장씩 재고 바로 쓰면 다음 장을 잴 때마다 화면 배치를
     // 다시 계산한다. 움직임 시작 신호도 **한 번만** 보낸다: 예전엔 미끄러지는 카드마다 보내, 이어진 띠 맞춤(use-equal-chain-heights의
     // equalize)이 카드 수만큼 통째로 다시 돌았다 — 놓는 순간 0.17초 멈춤의 대부분이 이것이었다(2026-11-29 실측).
@@ -3454,6 +3468,7 @@ export function StudioShell({
     for (const { el, id, last } of pills) {
       const busy =
         id === skipId ||
+        Boolean(skipGroup?.has(id)) ||
         el.classList.contains("dragging-src") ||
         el.classList.contains("just-saved") ||
         el.classList.contains("deleting");
@@ -3476,13 +3491,16 @@ export function StudioShell({
     for (const { el, id } of pills) {
       const busy =
         id === skipId ||
+        Boolean(skipGroup?.has(id)) ||
         el.classList.contains("dragging-src") ||
         el.classList.contains("just-saved") ||
         el.classList.contains("deleting");
       // A1: 맞닿는 변(평평한 모서리)이 늘면 연결(seam-heal 빛), 줄면 끊김(seam-tear 튕김).
       const seam = el.dataset.seam ?? "";
       const prev = seamPrev.current.get(id);
-      if (prev !== undefined && prev !== seam && !reduce && !dragging && !viewChanged && !busy) {
+      // 활주 중인 카드엔 걸지 않는다 — 이 연출도 CSS transform이라 활주를 덮어, 그 카드만 끝자리에 먼저 서 있었다
+      // (묶음째 옮길 때 줄바뀜 이음이 풀리며 '끊김'으로 읽힌 사례, 불변식 I2가 잡음 2026-11-29). 움직임은 한 길(UI-52).
+      if (prev !== undefined && prev !== seam && !reduce && !dragging && !viewChanged && !busy && el.dataset.flipSliding === undefined) {
         const cls =
           seam.length > prev.length
             ? "seam-joining"
@@ -3650,6 +3668,16 @@ export function StudioShell({
   const landHiddenRef = useRef<HTMLElement | null>(null);
   // 착지 중인 카드 id(canonId) — 놓는 순간의 다시 그리기(FLIP 레이아웃 효과)가 첫 장면부터 실물을 숨기게 한다.
   const landTargetRef = useRef<string | null>(null);
+  // 움직임 문(lib/ui/motion-gate) — 카드를 쥐고 있는 동안·착지하는 동안 급하지 않은 일(빛 계산·밥통 화면 훑기·상단바 재기)을 미룬다.
+  const dragHoldRef = useRef<ReturnType<typeof holdMotion> | null>(null);
+  const landHoldRef = useRef<ReturnType<typeof holdMotion> | null>(null);
+  useEffect(
+    () => () => {
+      dragHoldRef.current?.release();
+      landHoldRef.current?.release();
+    },
+    []
+  );
   function hideLanding(el: HTMLElement) {
     if (landHiddenRef.current === el) return;
     revealLanded();
@@ -3667,6 +3695,8 @@ export function StudioShell({
     landGhostRef.current = null;
     landTargetRef.current = null;
     revealLanded();
+    landHoldRef.current?.release();
+    landHoldRef.current = null;
   }
 
   useEffect(() => {
@@ -3682,6 +3712,7 @@ export function StudioShell({
   }, []);
 
   function dragAutoScroll() {
+    dragHoldRef.current?.keep();
     if (dragScrollDir.current !== 0) window.scrollBy(0, 13 * dragScrollDir.current);
     const ghost = dragGhostRef.current;
     if (ghost && edReducedRef.current) {
@@ -3726,6 +3757,7 @@ export function StudioShell({
       return;
     }
     cancelLanding(); // 앞선 착지가 남아 있으면 먼저 치운다(유령 두 장 금지)
+    landHoldRef.current = holdMotion();
     ghost.classList.add("landing");
     landGhostRef.current = ghost;
     landTargetRef.current = eventId;
@@ -3743,6 +3775,8 @@ export function StudioShell({
       ghost.remove();
       landTargetRef.current = null;
       revealLanded();
+      landHoldRef.current?.release();
+      landHoldRef.current = null;
       const el = findPillEl(eventId);
       // 시간 한계로 끊겼는데 카드가 아직 활주 중이면 정착 펄스는 생략 — 펄스의 transform이 활주를 덮는다.
       if (el && el.dataset.flipSliding === undefined) {
@@ -3754,6 +3788,7 @@ export function StudioShell({
     };
     const step = () => {
       const now = performance.now();
+      landHoldRef.current?.keep();
       if (!start) start = prev = now - 16;
       const dt = Math.min(0.034, (now - prev) / 1000);
       prev = now;
@@ -3808,6 +3843,9 @@ export function StudioShell({
     dragScrollDir.current = 0;
     if (dragRaf.current) cancelAnimationFrame(dragRaf.current);
     dragRaf.current = null;
+    // 쥐고 있던 문은 여기서 놓는다 — 이어지는 착지·활주는 각자 제 문을 잡는다(미룬 일은 다음 장면에야 돌므로 틈이 없다).
+    dragHoldRef.current?.release();
+    dragHoldRef.current = null;
     document.body.style.userSelect = "";
     const info = dragInfoRef.current;
     const target = dropDateRef.current;
@@ -3945,6 +3983,8 @@ export function StudioShell({
       }
       if (dist < 6) return;
       info.started = true;
+      dragHoldRef.current?.release();
+      dragHoldRef.current = holdMotion();
       playSfx("lift");
       // 열려 있는 확대 팝오버(hover·핀 모두)는 드래그 시작 즉시 닫는다 — 떠 있으면
       // elementFromPoint를 가로채 드롭 칸·삽입선 판정을 막는다.
@@ -4198,6 +4238,8 @@ export function StudioShell({
     if (removeGhost) d?.ghost?.remove();
     document.body.style.userSelect = "";
     document.body.classList.remove("span-dragging");
+    dragHoldRef.current?.release();
+    dragHoldRef.current = null;
     setSpanDrag(null);
     paintSpanDrop(null);
   }
@@ -4325,6 +4367,7 @@ export function StudioShell({
     const step = () => {
       const cur = spanRef.current;
       if (!cur || !cur.ghost || cur !== d) return;
+      dragHoldRef.current?.keep();
       const now = performance.now();
       const dt = (now - prev) / 1000;
       prev = now;
@@ -4374,6 +4417,8 @@ export function StudioShell({
       document.body.style.userSelect = "none";
       document.body.classList.add("span-dragging");
       hapticTick(); // 집었다 — 손에 들린 순간
+      dragHoldRef.current?.release();
+      dragHoldRef.current = holdMotion();
       playSfx("lift");
       setSpanDrag({ ids: d.ids });
       spanFollowLoop();
@@ -4424,7 +4469,9 @@ export function StudioShell({
     let prev = start;
     const pos = { ...d.pos };
     const vel = { ...d.vel };
+    const hold = holdMotion(LAND_MAX_MS + 400);
     const finish = () => {
+      hold.release();
       ghost.remove();
       onDone?.();
     };
@@ -4547,6 +4594,7 @@ export function StudioShell({
       }))
     });
     flipArmedRef.current = true;
+    flipSkipGroupRef.current = memberSet;
     setEvents((prev) =>
       prev.map((ev) => {
         const c = canonId(ev.id);

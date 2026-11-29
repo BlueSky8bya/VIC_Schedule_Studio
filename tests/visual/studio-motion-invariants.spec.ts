@@ -6,7 +6,7 @@ import { finishMotionWatch, startMotionWatch } from "./support-motion-invariants
 // fixture ?motion=1: 6/16 두 장(m-a1·m-a2), 6/17 빈 칸, 6/19 이어진 일정(m-c19)+혼자(m-solo), 6/20(m-c20)→6/21(m-c21, 다음 줄).
 
 type Where = { before: string } | { after: string } | { cell: string };
-type Scenario = { name: string; drag: string; to: Where; back?: boolean; cpu?: number; first?: { drag: string; to: Where } };
+type Scenario = { name: string; drag: string; to: Where; back?: boolean; cpu?: number; first?: { drag: string; to: Where }; hoverAfter?: string };
 const SCENARIOS: Scenario[] = [
   { name: "같은 칸 순서 바꾸기", drag: "m-a1", to: { after: "m-a2" } },
   { name: "빈 칸으로 옮기기", drag: "m-a1", to: { cell: "2026-06-17" } },
@@ -17,7 +17,11 @@ const SCENARIOS: Scenario[] = [
   // 앞선 놓기의 저장 응답으로 카드 id가 바뀐 뒤(임시 → 서버 id)에도 같다.
   { name: "연달아 두 번 옮기기", first: { drag: "m-a1", to: { after: "m-a2" } }, drag: "m-a1", to: { before: "m-a2" } },
   { name: "끌다가 제자리에 놓기", drag: "m-solo", to: { before: "m-c20" }, back: true },
-  // 느린 PC(방송 PC·가속 끔) — 메인 스레드가 바빠도 같은 불변식이 지켜져야 한다. 멈춤 한계만 4배.
+  // 놓자마자 손이 이어진 일정 위로 간다 — 카드가 미끄러지는 동안 손 올림 빛이 켜지면 안 된다(I6).
+  { name: "놓자마자 이어진 일정 위로 손 옮기기", drag: "m-a1", to: { after: "m-a2" }, hoverAfter: "m-c20" },
+  // 이어진 일정을 잡으면 묶음째 옮겨진다(묶음 끌기) — 같은 불변식.
+  { name: "이어진 일정 묶음째 옮기기", drag: "m-c19", to: { cell: "2026-06-17" } },
+  // 느린 PC(방송 PC·가속 끔) — 메인 스레드가 바빠도 같은 불변식이 지켜져야 한다. 멈춤 한계만 배율만큼.
   { name: "느린 PC: 이어진 일정 앞으로 옮기기", drag: "m-solo", to: { before: "m-c20" }, cpu: 4 },
   { name: "느린 PC: 같은 칸 순서 바꾸기", drag: "m-a1", to: { after: "m-a2" }, cpu: 4 }
 ];
@@ -80,8 +84,19 @@ for (const sc of SCENARIOS) {
     }
     await page.waitForTimeout(150); // 멈춘 채 놓기 — 합성 마우스 속도가 던지기 판정을 넘지 않게
     await page.mouse.up();
-    const report = await finishMotionWatch(page, { maxGapMs: 200 * (sc.cpu ?? 1) });
+    if (sc.hoverAfter) {
+      // 놓은 화면이 한 번 그려진 뒤(원래 위치 표시가 사라진 뒤), 카드가 아직 미끄러지는 동안 손을 옮긴다.
+      await page.waitForTimeout(60);
+      const h = (await pill(page, sc.hoverAfter).boundingBox())!;
+      await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2, { steps: 3 });
+    }
+    // 멈춤 한계 — 보통 속도 60ms(실측 20ms 남짓 = 한 장면), 느린 PC는 배율당 40ms(4배에서 실측 60ms 안팎).
+    // 2026-11-29 전에는 200ms × 배율이었다: 놓는 순간의 빛 계산·화면 훑기가 그만큼 걸렸다(lib/ui/motion-gate로 미룸).
+    const report = await finishMotionWatch(page, { maxGapMs: sc.cpu ? 40 * sc.cpu : 60 });
     expect(report.frames, "장면을 하나도 못 떴다").toBeGreaterThan(10);
-    expect(report.violations, `${report.dropFrames}장면 · 최대 멈춤 ${report.maxGapMs}ms`).toEqual([]);
+    console.log(`[motion] ${sc.name}: 쥔 동안 ${report.maxHoldGapMs}ms · 놓은 뒤 ${report.maxGapMs}ms · 빛 ${report.sheensAfterDrop}`);
+    // 손을 올린 빛은 움직임이 끝난 뒤에 켜진다 — 아예 안 켜지면 이 시나리오는 I6을 지나지 않은 것이다.
+    if (sc.hoverAfter) expect(report.sheensAfterDrop, "놓은 뒤 손 올림 빛이 켜지지 않았다").toBeGreaterThan(0);
+    expect(report.violations, `${report.dropFrames}장면 · 최대 멈춤 쥔 동안 ${report.maxHoldGapMs}ms · 놓은 뒤 ${report.maxGapMs}ms`).toEqual([]);
   });
 }

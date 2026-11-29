@@ -1,4 +1,5 @@
 import type { Platform } from "./brain";
+import { afterMotion, motionBusy } from "../motion-gate";
 import { COMPANION_HOME_FLOOR_FOOD, COMPANION_HOME_FLOOR_INSET, type CompanionFoodDropSupport } from "./food";
 import { companionSofaSeat } from "./sofa";
 import { companionWashMatStance } from "./home-interaction";
@@ -152,6 +153,8 @@ export function observeCompanionPlatforms(root: HTMLElement, onChange: (platform
   let disposed = false, notifyNextMeasurement = false;
   let frame = 0;
   let timer = 0;
+  let gated = false;
+  let cancelGate: (() => void) | undefined;
   let pendingValidationOnly = false;
   let measuredAt = -Infinity;
   let previous = "";
@@ -643,8 +646,18 @@ export function observeCompanionPlatforms(root: HTMLElement, onChange: (platform
     if (disposed) return;
     // A real DOM/event cause always wins over an already queued validation.
     // Validation alone never opens or extends the renderer's finite lease.
-    if (frame || timer) { pendingValidationOnly = pendingValidationOnly && validationOnly; return; }
+    if (frame || timer || gated) { pendingValidationOnly = pendingValidationOnly && validationOnly; return; }
     pendingValidationOnly = validationOnly;
+    // A calendar card in the hand, or sliding into place, owns the main
+    // thread: a full scan there (every card rect and text range) lands inside
+    // the motion as a dropped frame, and each drop-slot change asks for one.
+    // The creature is already held still by workspaceBusy, so the scan waits
+    // for the motion gate and runs once (lib/ui/motion-gate, UI-52).
+    if (motionBusy()) {
+      gated = true;
+      cancelGate = afterMotion(() => { gated = false; cancelGate = undefined; const only = pendingValidationOnly; enqueue(only); });
+      return;
+    }
     const wait = Math.max(0, MEASUREMENT_INTERVAL_MS - (win!.performance.now() - measuredAt));
     if (wait > 0) {
       timer = win!.setTimeout(() => { timer = 0; if (!disposed) frame = win!.requestAnimationFrame(measure); }, wait);
@@ -692,6 +705,7 @@ export function observeCompanionPlatforms(root: HTMLElement, onChange: (platform
     disposed = true;
     win.cancelAnimationFrame(frame);
     win.clearTimeout(timer);
+    cancelGate?.();
     mutationObserver.disconnect();
     homeObserver?.disconnect();
     resizeObserver?.disconnect();
