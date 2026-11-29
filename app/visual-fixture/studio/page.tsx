@@ -26,7 +26,7 @@ export const dynamic = "force-dynamic";
 export default async function VisualStudioFixture({
   searchParams,
 }: {
-  searchParams?: Promise<{ viewer?: string; role?: string; panel?: string; ambient?: string; hour?: string; weather?: string; y?: string; m?: string; biome?: string; chain?: string; tent?: string; premiere?: string; companionDrag?: string; supportUX?: string; chainRule?: string }>;
+  searchParams?: Promise<{ viewer?: string; role?: string; panel?: string; ambient?: string; hour?: string; weather?: string; y?: string; m?: string; biome?: string; chain?: string; tent?: string; premiere?: string; companionDrag?: string; supportUX?: string; chainRule?: string; motion?: string }>;
 }) {
   if (process.env.VISUAL_TEST_FIXTURE !== "1") {
     notFound();
@@ -76,6 +76,28 @@ export default async function VisualStudioFixture({
     publicTitle: ["하루 안내", "같은 날 종료 안내", "여러 날 안내"][index], status: "scheduled" as const,
     visibilityScope: "public" as const, category: "stream" as const, tagIds: [], primaryTagIds: [], sortOrder: index
   }));
+  // motion=1 → 끌기·놓기 움직임 불변식 검사용 묶음(tests/visual/studio-motion-invariants.spec.ts, UI-52).
+  // 실제로 문제가 났던 모양을 그대로 옮긴다(2026-11 20~22일): 토→일 줄바뀜을 넘는 이어진 일정 셋 + 같은 칸의 혼자 일정,
+  // 같은 칸 두 장(순서 바꾸기), 빈 칸. 샘플 일정 없이 이것만 — 다른 fixture가 바뀌어도 이 검사가 흔들리지 않게.
+  if (sp?.motion === "1") {
+    const mk = (id: string, day: string, sortOrder: number, publicTitle: string, linkNext?: string) => ({
+      id, startsAt: `2026-06-${day}T00:00:00+09:00`, isAllDay: true, publicTitle, status: "scheduled" as const,
+      visibilityScope: "public" as const, category: "stream" as const, tagIds: ["tag-big-server"],
+      primaryTagIds: ["tag-big-server"], sortOrder, linkNext
+    });
+    const events = [
+      mk("m-a1", "16", 1, "모션 첫째"), mk("m-a2", "16", 2, "모션 둘째\n본문 한 줄"),
+      mk("m-c19", "19", 1, "모션 이어짐\n첫째 줄\n둘째 줄", "m-c20"), mk("m-solo", "19", 2, "모션 혼자"),
+      mk("m-c20", "20", 1, "모션 이어짐\n이틀째", "m-c21"), mk("m-c21", "21", 1, "모션 이어짐\n사흘째")
+    ];
+    return (
+      <StudioShell
+        actor={{ email: "fixture-owner@example.com", isAuthenticated: true, role: "owner" }}
+        schedule={{ ...sampleStudioSchedule, events, viewerModePreview: { ...sampleStudioSchedule.viewerModePreview, events } }}
+        initialView={{ year: 2026, month: 6 }} initialViewerMode={false} initialNarrow={false}
+      />
+    );
+  }
   return (
     <StudioShell
       ambientForce={ambient}

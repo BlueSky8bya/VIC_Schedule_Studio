@@ -467,7 +467,9 @@ ID 추가·삭제·중복 또는 소유 파일 변경 시 이 표와 해시를 �
 
 2026-11-26 재고 갱신: UI-44(생일 선물 카드·캡슐 뽑기)는 2026-11-23 소유자 결정으로 철거되어 활성 규칙에서 빠졌고, UI-46~UI-51(2026-11-23~24 소유자 요청: GPU 없이도 부드럽게·다시보기 날짜·끝난 업 도움·묶음 끌기·줄바뀜 끝·첫 화면 코드 무게)은 새로 생긴 현행 규칙이다. 589행 과거 원문에서 이관한 규칙이 아니므로 원문 대응 행은 그대로 두고 현행 재고만 맞춘다.
 
-Rule inventory SHA-256: 6dbaea5cf6e7506457d7019bbb2a92be5ed0c6f421affb35355cb2c7a413bf67
+2026-11-29 재고 갱신: UI-52(움직임은 한 길로 — 끌기·놓기 불변식, 2026-11-29 소유자 요청)는 새로 생긴 현행 규칙이다. 589행 과거 원문에서 이관한 규칙이 아니므로 원문 대응 행은 그대로 두고 현행 재고만 맞춘다.
+
+Rule inventory SHA-256: 3d31c7f173913c1588cc71e0a274c336995b6f69fb2c0f319a0098183082351c
 
 <!-- rule-migration:inventory:start -->
 | 규칙 ID | 현행 문서 |
@@ -587,4 +589,5 @@ Rule inventory SHA-256: 6dbaea5cf6e7506457d7019bbb2a92be5ed0c6f421affb35355cb2c7
 | UI-49 | docs/ux/UI_RULES.md |
 | UI-50 | docs/ux/UI_RULES.md |
 | UI-51 | docs/ux/UI_RULES.md |
+| UI-52 | docs/ux/UI_RULES.md |
 <!-- rule-migration:inventory:end -->

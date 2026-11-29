@@ -141,6 +141,7 @@ import {
   splitEventTitle
 } from "@/lib/calendar/month";
 import { useEqualChainHeights } from "@/lib/calendar/use-equal-chain-heights";
+import { slideCards, type CardSlide } from "@/lib/studio/card-slide";
 import { ChainStepLayer, chainDataAttrs, chainStepOut, wrapFadeOf, chainSlim, chainWrapClasses } from "@/lib/calendar/chain-join-view";
 import { getDayMark } from "@/lib/calendar/holidays";
 import {
@@ -2522,6 +2523,9 @@ export function StudioShell({
   const flipRects = useRef<Map<string, DOMRect>>(new Map());
   const seamPrev = useRef<Map<string, string>>(new Map());
   const flipViewKey = useRef("");
+  // 지금 돌고 있는 놓기 활주를 끝자리로 보내고 멈춘다(다음 활주가 시작될 때·언마운트).
+  const flipStopRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => flipStopRef.current?.(), []);
   // FLIP 활주(형제 카드 미끄러짐)는 '드래그 재정렬'처럼 위치가 의도적으로 바뀔 때만 보여준다. 저장·
   // 삭제·복붙·잇기·태그 변경 등은 칸 크기/개수가 바뀌며 형제가 reflow되는데, 그때 활주하면 "건드렸더니
   // 일정들이 우르르 움직인다"는 거슬림이 된다 → 기본은 활주 OFF, 드롭(재정렬)에서만 1회 arm한다(그 외엔
@@ -3438,13 +3442,15 @@ export function StudioShell({
     // 읽기(자리 재기)와 쓰기(되돌림 transform)를 두 바퀴로 나눈다 — 한 장씩 재고 바로 쓰면 다음 장을 잴 때마다 화면 배치를
     // 다시 계산한다. 움직임 시작 신호도 **한 번만** 보낸다: 예전엔 미끄러지는 카드마다 보내, 이어진 띠 맞춤(use-equal-chain-heights의
     // equalize)이 카드 수만큼 통째로 다시 돌았다 — 놓는 순간 0.17초 멈춤의 대부분이 이것이었다(2026-11-29 실측).
+    // 앞선 활주가 아직 돌고 있으면 먼저 끝자리로 보낸다 — 지금 재는 자리(last)가 활주 중간값이 되지 않게.
+    if (armed) flipStopRef.current?.();
     const pills: { el: HTMLElement; id: string; last: DOMRect }[] = [];
     document.querySelectorAll<HTMLElement>(".studio-event-pill[data-eventid]").forEach((el) => {
       // temp→실제 id 교체 렌더에서도 같은 카드로 이어 붙인다(키가 바뀌면 그 카드만 활주를 놓쳤다).
       const id = el.dataset.eventid ? canonId(el.dataset.eventid) : "";
       if (id) pills.push({ el, id, last: el.getBoundingClientRect() });
     });
-    const sliding: HTMLElement[] = [];
+    const sliding: CardSlide[] = [];
     for (const { el, id, last } of pills) {
       const busy =
         id === skipId ||
@@ -3457,32 +3463,15 @@ export function StudioShell({
         const dx = first.left - last.left;
         const dy = first.top - last.top;
         if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-          el.style.transform = `translate(${dx}px, ${dy}px)`;
-          el.style.transition = "none";
-          // 미끄러지는 카드는 이어진 띠(z 3) 위로 — 착지하는 동안 띠 밑으로 파고들어 뒤섞여 보이지 않게(2026-11-17 소유자).
-          el.style.zIndex = "4";
-          const land = (ev: TransitionEvent) => {
-            if (ev.target !== el || ev.propertyName !== "transform") return;
-            el.style.zIndex = "";
-            el.removeEventListener("transitionend", land);
-          };
-          el.addEventListener("transitionend", land);
-          sliding.push(el);
+          sliding.push({ el, dx, dy });
         }
       }
       flipRects.current.set(id, last);
     }
     if (sliding.length > 0) {
-      // 이어진 띠가 같은 장면부터 따라오도록 움직임 시작을 알린다(flipSpring과 같은 신호). 대상은 달력 그리드 —
-      // 듣는 쪽은 '이 요소가 내 기준 요소를 품는가'로 판정하므로 카드 하나하나 대신 그리드 하나로 충분하다.
-      const grid = sliding[0].closest<HTMLElement>(".studio-month-grid") ?? sliding[0];
-      window.dispatchEvent(new CustomEvent("vic:layout-motion", { detail: { element: grid, ms: 240 } }));
-      requestAnimationFrame(() => {
-        for (const el of sliding) {
-          el.style.transition = "transform var(--dur-3, 240ms) var(--ease, ease)";
-          el.style.transform = "";
-        }
-      });
+      // 활주는 한 곳(slideCards)이 맡는다 — 카드와 이어진 띠가 같은 프레임에 함께 움직인다(UI-52).
+      const grid = sliding[0].el.closest<HTMLElement>(".studio-month-grid") ?? sliding[0].el;
+      flipStopRef.current = slideCards(sliding, grid);
     }
     for (const { el, id } of pills) {
       const busy =
@@ -3755,7 +3744,8 @@ export function StudioShell({
       landTargetRef.current = null;
       revealLanded();
       const el = findPillEl(eventId);
-      if (el) {
+      // 시간 한계로 끊겼는데 카드가 아직 활주 중이면 정착 펄스는 생략 — 펄스의 transform이 활주를 덮는다.
+      if (el && el.dataset.flipSliding === undefined) {
         el.classList.remove("just-landed");
         void el.offsetWidth; // 리플로우 한 번 — 같은 카드를 연달아 옮겨도 매번 다시 재생된다
         el.classList.add("just-landed");
@@ -3791,7 +3781,9 @@ export function StudioShell({
       ghost.style.transform = `scale(${scale.toFixed(3)})`;
       ghost.style.opacity = (1 - 0.08 * lift).toFixed(3);
       ghost.style.boxShadow = `0 ${(14 * lift).toFixed(1)}px ${(28 * lift).toFixed(1)}px rgb(90 70 140 / ${(20 * lift).toFixed(1)}%)`;
-      if (Math.hypot(pos.x - r.left, pos.y - r.top) < 1.5) {
+      // 카드가 아직 활주 중이면 내려앉지 않는다 — 내려앉는 순간의 정착 펄스(CSS transform 애니메이션)가 활주의
+      // transform을 덮어 카드가 끝자리로 튄다(시간 한계는 위에서 그대로 끊는다).
+      if (Math.hypot(pos.x - r.left, pos.y - r.top) < 1.5 && el.dataset.flipSliding === undefined) {
         finish();
         return;
       }

@@ -6,6 +6,7 @@ Unrun checks are NOT VERIFIED. Scope results to the tested revision/environment;
 
 - Product TypeScript/behavior changes: `npm run typecheck`, `npm run lint`, relevant `npm run test`, `npm run build`; inspect actual exit codes.
 - UI/layout changes: relevant production-build fixture/Playwright checks and visual inspection; intentional baseline changes require before/after review.
+- Calendar card motion, drag/drop or chain-band drawing changes: run `tests/visual/studio-motion-invariants.spec.ts` (every painted frame, normal and 4x-slow CPU). A new drag behaviour adds a scenario row; a new symptom adds an invariant before the fix ([UI-52](../ux/UI_RULES.md)).
 - Documentation/harness changes: `npm run harness:verify` and relevant harness tests. A prose-only change does not require unrelated product build/visual runs.
 - Recheck affected public/private boundary, exact role permissions, KST assumptions, nearby interactions and a reversible recovery path.
 - Record failures and coverage limits rather than adding a new permission request merely because a test is unavailable.

@@ -406,30 +406,36 @@ function movedFar(el: Element): boolean {
   const m = new DOMMatrixReadOnly(t);
   return Math.abs(m.m41) >= SLIDE_MIN_PX || Math.abs(m.m42) >= SLIDE_MIN_PX;
 }
-function isSliding(el: Element): boolean {
-  if (typeof (el as HTMLElement).getAnimations !== "function") return false;
-  if (!movedFar(el)) return false;
-  return (el as HTMLElement).getAnimations().some((a) => {
-    if (a.playState !== "running") return false;
-    const end = a.effect?.getComputedTiming().endTime;
-    return typeof end === "number" && Number.isFinite(end) && movesGeometry(a);
-  });
-}
-
 // 미끄러지는 카드는 이어진 띠(머리 z 3·몸통 z 1) 위로 — 놓은 직후 카드들이 새 자리로 내려가는 동안 이미 최종 모양인
 // 띠와 겹쳐 뒤섞여 보였다(2026-11-17 소유자 "난잡하게 겹침"). 움직임이 끝나면 원래 층으로.
+// 달력 전체의 움직임을 **한 번에** 받아 카드만 고른다 — 예전엔 그리기마다 카드 한 장씩 getAnimations·계산된 스타일을 물어,
+// 활주 동안 매 프레임 카드 수만큼 돌았다(CPU 4배 느림에서 놓는 순간 묶음의 큰 몫, 2026-11-29 실측).
 function liftSliding(root: HTMLElement) {
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>(".studio-event-pill, .public-event"))) {
-    const sliding = isSliding(el) && !el.hasAttribute("data-band-head");
-    if (sliding && el.dataset.lifted === undefined) {
-      el.dataset.lifted = "";
-      el.style.zIndex = "4";
-    } else if (!sliding && el.dataset.lifted !== undefined) {
-      delete el.dataset.lifted;
-      el.style.zIndex = "";
+  const sliding = new Set<HTMLElement>();
+  if (typeof root.getAnimations === "function") {
+    for (const a of root.getAnimations({ subtree: true })) {
+      const t = (a.effect as KeyframeEffect | null)?.target;
+      if (!(t instanceof HTMLElement) || sliding.has(t) || a.playState !== "running") continue;
+      if (!t.matches(".studio-event-pill, .public-event") || t.hasAttribute("data-band-head")) continue;
+      const end = a.effect?.getComputedTiming().endTime;
+      if (typeof end === "number" && Number.isFinite(end) && movesGeometry(a) && movedFar(t)) sliding.add(t);
     }
   }
+  for (const el of sliding) {
+    if (el.dataset.lifted === undefined) {
+      el.dataset.lifted = "";
+      el.style.zIndex = "4";
+    }
+  }
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-lifted]"))) {
+    if (sliding.has(el)) continue;
+    delete el.dataset.lifted;
+    el.style.zIndex = "";
+  }
 }
+
+// 활주가 끝나기를 기다리는 '새로 이어짐' 빛(drawSteps → draw).
+const pendingSheen = new WeakMap<HTMLElement, SheenTarget>();
 
 function drawSteps(root: HTMLElement) {
   const now = typeof performance !== "undefined" ? performance.now() : 0;
@@ -562,7 +568,10 @@ function drawSteps(root: HTMLElement) {
           if (!previewing) {
             g.classList.add("is-new");
             g.addEventListener("animationend", () => g?.classList.remove("is-new"), { once: true });
-            startSheen(root, { key: `b:${key}`, card: from });
+            // 놓기 활주 중이면 빛은 활주가 끝난 뒤에 — 빛 바퀴는 모양이 바뀔 때마다 외곽을 수천 점 다시 찍어, 카드가 미끄러지는
+            // 매 프레임 그 일을 했다(놓는 순간 끊김의 한 몫, 2026-11-29 실측). 끝나는 프레임에 draw()가 시작한다.
+            if (root.querySelector("[data-flip-sliding]")) pendingSheen.set(root, { key: `b:${key}`, card: from });
+            else startSheen(root, { key: `b:${key}`, card: from });
           }
         }
       }
@@ -1267,7 +1276,7 @@ export function loopOrder(rows: OutlinePart[][]): string[] {
     ...middle.reverse().map((m) => m.find((p) => p.start === "R")!.d)
   ];
 }
-function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
+export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
   const at = (s: number, a: number, b: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
   return (t) => {
     let lo = 0;
@@ -1647,6 +1656,18 @@ export function useEqualChainHeights<T extends HTMLElement>(
       drawRings(root!);
       drawCopyMarks(root!);
       liftSliding(root!);
+      // 끌기가 시작되면 돌던 손 올림 빛은 거둔다(누르는 순간 그 카드에 켜진 빛) — 놓을 자리가 열려 모양이 바뀔 때마다 바퀴를 다시 찍는다.
+      const running = sheenRun.get(root!);
+      if (running && root!.querySelector(".dragging-src")) {
+        cancelAnimationFrame(running.raf);
+        running.layer.remove();
+        sheenRun.delete(root!);
+      }
+      const waiting = pendingSheen.get(root!);
+      if (waiting && !root!.querySelector("[data-flip-sliding]")) {
+        pendingSheen.delete(root!);
+        if (waiting.card.isConnected) startSheen(root!, waiting);
+      }
       observe(); // 반영 끝난 뒤 다시 관찰
     }
 
@@ -1665,15 +1686,17 @@ export function useEqualChainHeights<T extends HTMLElement>(
     // 펌프가 끝나는 프레임에 폭·높이를 한 번 더 맞춘다(내용이 바뀐 뒤의 마무리).
     let fitAtEnd = false;
     let pumping = false;
+    // 이 프레임(rAF 시각)에 이미 그렸으면 펌프는 건너뛴다 — 카드를 JS로 미끄러뜨리는 쪽이 매 프레임 직접 그리게 한다(vic:layout-frame).
+    let drawnFrame = -1;
     function pump() {
       pumping = true;
-      const step = () => {
+      const step = (ts: number) => {
         if (cancelled) {
           pumping = false;
           return;
         }
         if (typeof performance !== "undefined" && performance.now() <= fitUntil) equalize(false);
-        else draw();
+        else if (ts !== drawnFrame) draw();
         if (typeof performance !== "undefined" && performance.now() < pumpUntil) {
           pumpRaf = requestAnimationFrame(step);
         } else {
@@ -1717,6 +1740,9 @@ export function useEqualChainHeights<T extends HTMLElement>(
     const onOver = (e: PointerEvent) => {
       applyHot(root, stepKeyOf(e.target));
       if (e.pointerType && e.pointerType !== "mouse") return;
+      // 카드를 끄는 동안엔 손 올림 빛을 켜지 않는다 — 유령 밑으로 지나가는 이어진 일정마다 빛이 켜졌고, 놓을 자리가 열려
+      // 모양이 바뀔 때마다 빛 바퀴를 수천 점 다시 찍어 끄는 손이 툭툭 끊겼다(CPU 4배 느림에서 0.45초 묶음의 40%, 2026-11-29 실측).
+      if (root.querySelector(".dragging-src")) return;
       const target = sheenTargetOf(root, e.target);
       const k = target?.key ?? null;
       if (k !== sheenKey) {
@@ -1833,6 +1859,16 @@ export function useEqualChainHeights<T extends HTMLElement>(
       onMotionStart(false);
     };
     window.addEventListener("vic:layout-motion", onLayoutMotion);
+    // 카드를 JS로 한 장면씩 옮기는 쪽(편집실 놓기 활주)이 **옮긴 바로 그 프레임에** 띠·테두리를 다시 그리게 한다.
+    // 펌프(rAF)는 등록 순서에 따라 카드보다 먼저 돌 수 있어, 그러면 띠가 한 장면 늦는다.
+    const onLayoutFrame = (e: Event) => {
+      const d = (e as CustomEvent<{ element?: unknown; frame?: number }>).detail;
+      const el = d?.element;
+      if (el instanceof Node && !root.contains(el) && !el.contains(root)) return;
+      draw();
+      if (typeof d?.frame === "number") drawnFrame = d.frame;
+    };
+    window.addEventListener("vic:layout-frame", onLayoutFrame);
     root.addEventListener("animationstart", onAnimationStart);
     window.addEventListener("resize", schedule);
 
@@ -1849,6 +1885,7 @@ export function useEqualChainHeights<T extends HTMLElement>(
       root.removeEventListener("pointerleave", onLeave);
       root.removeEventListener("transitionrun", onTransitionRun);
       window.removeEventListener("vic:layout-motion", onLayoutMotion);
+      window.removeEventListener("vic:layout-frame", onLayoutFrame);
       root.removeEventListener("animationstart", onAnimationStart);
       root.removeEventListener("animationend", onAnimationEnd);
       root.removeEventListener("transitionend", onTransitionEnd);
