@@ -6209,13 +6209,12 @@ export function StudioShell({
     inner.removeAttribute("data-eventid");
     inner.removeAttribute("data-supportid");
     inner.classList.remove("selected", "primary-selected", "is-selected", "is-editing", "copy-bump", "is-copied", "just-saved");
-    inner.querySelector(".copy-ants")?.remove();
     // 이어진 조각의 모양(평평한 변·띠 머리·꺾인 띠·줄바뀜 옅어짐)은 날아가는 사본에선 뗀다 — 사본은 한 장짜리 둥근 카드다.
     if (inner.classList.contains("wrap-in") || inner.classList.contains("wrap-out")) {
       inner.style.backgroundImage = "var(--card-veil, linear-gradient(transparent, transparent)), var(--wrap-base-fill), var(--wrap-base-line)";
     }
     inner.classList.remove("span", "no-left", "no-right", "wrap-in", "wrap-out", "link-join-left", "link-join-right", "band-head", "chain-step-from", "chain-step-to", "chain-step-solid");
-    for (const attr of ["data-step-painted", "data-band-w", "data-band-head", "data-step-from", "data-step-to", "data-wrap-to", "data-wrap-from", "data-chain", "data-ring-svg", "data-copy-shape"]) inner.removeAttribute(attr);
+    for (const attr of ["data-step-painted", "data-band-w", "data-band-head", "data-step-from", "data-step-to", "data-wrap-to", "data-wrap-from", "data-chain", "data-ring-svg"]) inner.removeAttribute(attr);
     Object.assign(inner.style, { margin: "0", width: "100%", height: "100%", transform: "none", position: "relative", left: "0", right: "auto", top: "0", visibility: "" });
     const ghost = document.createElement("div");
     ghost.className = `event-drag-ghost ${cls}`;
@@ -8592,7 +8591,6 @@ export function StudioShell({
                             aria-label={splitEventTitle(event.publicTitle).main}
                             className={`band-slot is-hit${isSel ? " is-picked" : ""}${copiedId && canonId(copiedId) === canonId(event.id) ? " is-copied" : ""}`}
                             // 같은 글 띠의 뒤 칸 일정을 복사하면 개미 행렬은 이 날 조각만(drawCopyMarks).
-                            data-copy-shape={copiedId && canonId(copiedId) === canonId(event.id) ? "" : undefined}
                             data-band-slot={join.bandHeadId}
                             data-chain={join.bandKey}
                             data-slot-eventid={event.id}
@@ -8711,8 +8709,6 @@ export function StudioShell({
                         .filter(Boolean)
                         .join(" ");
                       const mixed = colors.length >= 2;
-                      // 이웃과 붙어 그려지는 카드인가(복사 개미 행렬을 카드 모양대로 그릴지).
-                      const copyJoined = span.isMulti || Boolean(join?.bandSpan || join?.left || join?.right);
                       // 칠 묶음(같은 태그 구성으로 이어진 칸들) 전체 기준으로 경계를 가운데에.
                       const pg = paintGroups.get(event.id);
                       const run =
@@ -8745,9 +8741,6 @@ export function StudioShell({
                           className={pillClass}
                           {...chainDataAttrs(event, join, chainKeys)}
                           data-color={mixed ? undefined : colors[0]?.key}
-                          // 이어진 카드(띠·띠 머리·꺾인 띠·줄바뀜·여러 날 한 장)를 복사하면 개미 행렬은 이 카드가 그려진 모양 그대로 —
-                          // 맞닿은 변은 평평하게 이 카드 쪽에서만(useEqualChainHeights drawCopyMarks). 이웃·기둥은 두르지 않는다.
-                          data-copy-shape={copiedId && canonId(copiedId) === canonId(event.id) && copyJoined ? "" : undefined}
                           data-eventid={event.id}
                           data-companion-event={event.visibilityScope === "public" && !event.isSupport && !event.teaser ? "ordinary" : undefined}
                           // A1: 평평한(이어진) 변 — 'L'/'R'. 이 값이 바뀌면 seam 연출(연결/끊김).
@@ -8830,7 +8823,6 @@ export function StudioShell({
                             <span className="drop-insert-line end" aria-hidden="true" />
                           ) : null}
                           {event.isTentative ? <span aria-hidden="true" className="evt-hatch" /> : null}
-                          {copiedId && canonId(copiedId) === canonId(event.id) && !copyJoined ? <span aria-hidden="true" className="copy-ants" /> : null}
                           <div className="pill-main">
                             {/* #8 옮긴 직후 서버 반영 전 — 작은 '동기화 중' 점(돌아감). 반영되면 사라진다. */}
                             {span.showTitle && syncingIds.includes(canonId(event.id)) ? (

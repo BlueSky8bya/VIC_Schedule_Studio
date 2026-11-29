@@ -9,7 +9,7 @@ const xs = (d: string) => nums(d).filter((_, i) => i % 2 === 0);
 const ys = (d: string) => nums(d).filter((_, i) => i % 2 === 1);
 
 describe("cardAntsPath", () => {
-  it("a free card is a rounded rect 3px outside on every side (same place as .copy-ants)", () => {
+  it("a free card is a rounded rect 3px outside on every side (concentric with the card corner)", () => {
     const d = cardAntsPath(box, { joinLeft: false, joinRight: false }, 8);
     expect(Math.min(...xs(d))).toBe(97);
     expect(Math.max(...xs(d))).toBe(303);

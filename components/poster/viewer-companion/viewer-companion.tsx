@@ -144,6 +144,7 @@ import { CompanionBedForeground, CompanionHome, type CompanionHomeAction } from 
 import { useHomeShelf } from "./use-home-shelf";
 import { companionInitialHomePoint } from "@/lib/ui/viewer-companion/home-entry";
 import { holdCompanionHomeReveal } from "@/lib/ui/viewer-companion/home-reveal";
+import { motionBusy } from "@/lib/ui/motion-gate";
 import "./viewer-companion.css";
 
 type Props = { onOpenBook: (destination?: "personality" | "radio") => void; root: RefObject<HTMLElement | null>; preferences: CompanionPreferences; blocked: boolean; overlayOpen: boolean; /** Every open window is an ordinary in-site window (detail, search, records, settings), not the 빅타민 수첩 or a month picker: with "창이 떠 있어도 놀기" the creature keeps living behind it. */ overlayPlayable?: boolean; preserveWorldPresentation?: boolean; workspaceBusy?: boolean; editing?: boolean; agenda: boolean; monthKey: string; context?: CompanionHomeEnvironmentContext; reduced: boolean; homeHost: HTMLElement | null; homeVisible: boolean; launcherHost?: HTMLElement | null; compactHost?: HTMLElement | null; premiereCue?: CompanionPremiereCue | null; onPremiereJoin?: (generation: string, id: string) => void; positionMemory?: CompanionPositionMemory; fixtureFood?: CompanionFoodKind };
@@ -153,6 +154,8 @@ const sampleWorldMusic = (music: NonNullable<RuntimeAction["radio"]>, age: numbe
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const COMPANION_SIZE = 92;
+/** Travel paint cadence while a schedule card is held or sliding. */
+const COMPANION_YIELD_FPS = 30;
 const isHomeFloor = (id: string) => /^companion-home-floor(?:-\d+)?$/.test(id);
 const isHomeSupport = (id: string) => id === "companion-home" || isHomeFloor(id);
 const spriteSources = registration.rows.map((_, row) => companionSpriteSources(row));
@@ -4105,7 +4108,12 @@ export default function ViewerCompanion({ onOpenBook, root, preferences: storedP
         const moving = continuousMotion();
         // Continuous travel/scalar transitions, cyclic drawings at<=14Hz; action poses follow their phase.
         // A quiet creature needs only the cadence of its native idle loop.
-        const fps = moving ? gfxMode() === "full" ? 60 : 30 : 14;
+        // While a card is held or sliding (lib/ui/motion-gate) the cards own the
+        // frame budget: travel drops to the existing 30Hz lite cadence and a
+        // quiet creature to half its idle loop. Positions are time-sampled, so
+        // only the paint cadence changes; it returns as soon as the gate opens.
+        const yielding = motionBusy();
+        const fps = moving ? gfxMode() === "full" && !yielding ? 60 : yielding ? COMPANION_YIELD_FPS : 30 : yielding ? 7 : 14;
         const draw = (now: number) => {
         inputPaintQueued = false;
         const deadline = nextCompanionPaint(now, lastPaint, fps);

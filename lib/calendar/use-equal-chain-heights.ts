@@ -983,11 +983,12 @@ export function chainTiltGroup(card: HTMLElement): ChainTiltGroup | "skip" | nul
   return { parts, arms, scale: Math.min(1, single / reach) };
 }
 
-// ── 복사 개미 행렬 — 이어진 카드(2026-11-19 소유자) ──
+// ── 복사 개미 행렬 — 모든 카드·끈이 이 한 길(2026-11-19 소유자, 2026-11-29 낱장·업 도움 끈도 합침) ──
 // 복사는 누른 그 일정 하나. 개미 행렬도 **그 카드 하나**만 두른다 — 띠·꺾인 띠 안에 있어도 이웃 카드·꺾인 띠 기둥은 두르지 않는다.
-// 그 카드가 화면에 그려진 모양 그대로: 제 둥근 모서리는 둥글게(바깥으로 grow만큼 띄워 낱장 .copy-ants와 같은 자리),
+// 그 카드가 화면에 그려진 모양 그대로: 제 둥근 모서리는 제 반경 + grow로 둥글게(바깥으로 grow만큼 띄운 같은 중심의 호),
 // 이웃과 맞닿은 변(띠 이음·꺾인 띠 기둥이 붙는 변·토→일 줄바뀜의 칸 끝)은 평평하게, 그 카드 쪽 안으로 inset만큼 들여 긋는다
-// — 이음을 넘어 이웃으로 번지지 않고, 띄우지도 않아 떨어져 보이지 않는다. 이어지지 않은 카드는 CSS .copy-ants 그대로.
+// — 이음을 넘어 이웃으로 번지지 않고, 띄우지도 않아 떨어져 보이지 않는다. 예전 낱장 전용 CSS(.copy-ants — 직선 무늬 네 줄을
+// 둥근 상자로 잘라 모서리에 점선이 없었고, 반경도 카드와 달랐다)는 없앴다.
 // wrapLeft/wrapRight = 토→일 줄바뀜으로 다음 줄과 맞닿은 끝 — 그 세로변은 고른 테두리·손 올림 빛과 같이 아예 긋지 않는다
 // (openOutlineParts — 세 표시가 같은 '맞닿은 변' 규칙을 쓴다).
 export type CardAntEdges = { joinLeft: boolean; joinRight: boolean; wrapLeft?: boolean; wrapRight?: boolean };
@@ -1008,6 +1009,15 @@ export function cardAntsPath(box: Box, edges: CardAntEdges, radius: number, grow
     .map((p) => p.d)
     .join(" ");
 }
+// 복사 표시의 모서리 = 그 카드가 **실제로 그려진** 모서리 반경(가장 둥근 꼭짓점, 높이·폭의 절반까지). 띠 꺾임용 convexOf(4~10px로 묶음)를
+// 쓰면 더 둥근 카드(14px 카드·알약 끈)에서 점선이 모서리를 깎고 지나간다(2026-11-29 소유자).
+function cornerOf(el: HTMLElement, box: Box): number {
+  const css = getComputedStyle(el);
+  const r = Math.max(
+    ...[css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius].map((v) => parseFloat(v) || 0)
+  );
+  return Math.max(0, Math.min(r, (box.bottom - box.top) / 2, (box.right - box.left) / 2));
+}
 const copyLayers = new WeakMap<HTMLElement, SVGSVGElement>();
 const JOIN_LEFT = ["no-left", "link-join-left", "wrap-in", "chain-step-to"];
 const JOIN_RIGHT = ["no-right", "link-join-right", "wrap-out", "chain-step-from"];
@@ -1027,10 +1037,21 @@ function copiedPiece(root: HTMLElement, el: HTMLElement, local: (r: DOMRect) => 
     return {
       box: { left: cr.left, right: joinRight ? cr.right : hr.right, top: hr.top, bottom: hr.bottom },
       edges: { joinLeft: true, joinRight, wrapRight: last && rowBreakRight(head) },
-      radius: convexOf(head)
+      radius: cornerOf(head, hr)
     };
   }
   const b = local(el.getBoundingClientRect());
+  // 업 도움 끈 — 칸마다 한 조각. 둥글지 않은 끝은 같은 끈의 옆 칸 조각과 맞닿은 변이고(같은 줄 조각은 아래에서 한 장으로 합친다),
+  // 합친 뒤에도 평평하게 남은 끝은 줄바뀜이라 열어 둔다.
+  if (el.classList.contains("support-bar")) {
+    const css = getComputedStyle(el);
+    const flat = (v: string) => !(parseFloat(v) > 0.5);
+    return {
+      box: b,
+      edges: { joinLeft: flat(css.borderTopLeftRadius), joinRight: flat(css.borderTopRightRadius), wrapLeft: true, wrapRight: true },
+      radius: cornerOf(el, b)
+    };
+  }
   let joinRight = hasAny(el, JOIN_RIGHT);
   let clipped = false;
   const cell = el.hasAttribute("data-band-head") ? cellOf(el) : null;
@@ -1050,12 +1071,12 @@ function copiedPiece(root: HTMLElement, el: HTMLElement, local: (r: DOMRect) => 
       wrapLeft: rowBreakLeft(el),
       wrapRight: rowBreakRight(el) && !clipped
     },
-    radius: convexOf(el)
+    radius: cornerOf(el, b)
   };
 }
 function drawCopyMarks(root: HTMLElement) {
   const copied = Array.from(
-    root.querySelectorAll<HTMLElement>(".studio-event-pill.is-copied[data-copy-shape], .band-slot.is-copied[data-copy-shape]")
+    root.querySelectorAll<HTMLElement>(".studio-event-pill.is-copied, .band-slot.is-copied, .support-bar.is-copied")
   );
   let layer = copyLayers.get(root);
   if (!copied.length) {
