@@ -844,6 +844,18 @@ function localOf(host: Element, scaleEl: HTMLElement = host as HTMLElement): (r:
     bottom: (r.bottom - hostRect.top) / s
   });
 }
+// 카드 변을 화면 점(기기 픽셀)에 맞춘 뒤 옮긴 좌표 — 카드 바깥을 도는 선(고른 테두리·복사 점선)은 이것을 쓴다.
+// 카드는 화면 점에 맞춰 칠해지는데 재는 값은 소수라, 그대로 쓰면 선이 변마다 다른 쪽으로 반 점씩 밀린다.
+const devicePx = () => (typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1);
+const snapPx = (v: number) => Math.round(v * devicePx()) / devicePx();
+function snappedLocalOf(host: Element, scaleEl: HTMLElement): (r: DOMRect) => Box {
+  const base = localOf(host, scaleEl);
+  return (r) => {
+    const left = snapPx(r.left);
+    const top = snapPx(r.top);
+    return base(new DOMRect(left, top, snapPx(r.right) - left, snapPx(r.bottom) - top));
+  };
+}
 
 function sheenTargetOf(root: HTMLElement, t: EventTarget | null): SheenTarget | null {
   const g = t instanceof Element ? t.closest<SVGGElement>("g[data-step]") : null;
@@ -906,8 +918,8 @@ function drawRings(root: HTMLElement) {
   }
   // 편집실 = 점선(지금 손대는 중), 시청자 화면 = 실선.
   const kind = pickedEl.closest(".studio-day") ? "dash" : "solid";
-  const e = kind === "dash" ? 1.75 : 3;
-  const local = localOf(layer, root);
+  const e = kind === "dash" ? 1 : 3; // 점선(2px)은 카드 밖 0~2px — 낱장 카드 링과 같은 자리
+  const local = snappedLocalOf(layer, root);
   const pick = local(pickedEl.getBoundingClientRect());
   // 여러 칸 폭 띠 머리를 눌렀으면 짙은 부분은 머리가 선 그 날짜 칸까지만(뒤 칸은 다른 날 조각).
   const cell = pickedEl.hasAttribute("data-band-head") ? pickedEl.closest<HTMLElement>("article") : null;
@@ -992,9 +1004,9 @@ export function chainTiltGroup(card: HTMLElement): ChainTiltGroup | "skip" | nul
 // wrapLeft/wrapRight = 토→일 줄바뀜으로 다음 줄과 맞닿은 끝 — 그 세로변은 고른 테두리·손 올림 빛과 같이 아예 긋지 않는다
 // (openOutlineParts — 세 표시가 같은 '맞닿은 변' 규칙을 쓴다).
 export type CardAntEdges = { joinLeft: boolean; joinRight: boolean; wrapLeft?: boolean; wrapRight?: boolean };
-// grow = COPY_GROW: 고른 테두리(카드 밖 0.5~3px)의 **바로 바깥**(3.25~5.25px)에 선다 — 복사한 카드는 대개 고른 카드이기도 해서
+// grow = COPY_GROW: 고른 테두리(카드 밖 0~2px)에서 1px 틈을 두고 **바깥**(3~5px)에 선다 — 복사한 카드는 대개 고른 카드이기도 해서
 // 같은 자리에 그리면 파란 점선과 초록 점선이 한 줄에 섞여 보였다(2026-11-30 소유자). 카드 사이 틈(5px~)은 넘지 않는다.
-export const COPY_GROW = 4.25;
+export const COPY_GROW = 4;
 export function cardAntsPath(box: Box, edges: CardAntEdges, radius: number, grow = COPY_GROW, inset = 1.5): string {
   const left = edges.joinLeft ? box.left + inset : box.left - grow;
   const right = edges.joinRight ? box.right - inset : box.right + grow;
@@ -1010,7 +1022,17 @@ export function cardAntsPath(box: Box, edges: CardAntEdges, radius: number, grow
     { x: left, y: bottom, r: edges.joinLeft ? 0 : r, side: sl }
   ])
     .map((p) => p.d)
-    .join(" ");
+    .join(" ")
+    .replace(ROUND_CORNER, circularCorner);
+}
+// 외곽 조각의 모서리는 2차 곡선(꼭짓점이 제어점)이라 진짜 원호보다 꼭짓점 쪽으로 반경의 6%쯤(18px 반경에서 1px) 붙는다.
+// 복사 점선은 카드 모서리(원호)와 나란히 돌아야 여백이 모서리에서도 같으므로 같은 두 끝점을 잇는 원호로 바꾼다(시계 방향).
+const ROUND_CORNER = /([ML])(-?[\d.]+),(-?[\d.]+) Q-?[\d.]+,-?[\d.]+ (-?[\d.]+),(-?[\d.]+)/g;
+function circularCorner(_: string, cmd: string, ax: string, ay: string, bx: string, by: string): string {
+  const rx = Math.abs(Number(bx) - Number(ax));
+  const ry = Math.abs(Number(by) - Number(ay));
+  if (rx < 0.01 || ry < 0.01) return `${cmd}${ax},${ay} L${bx},${by}`;
+  return `${cmd}${ax},${ay} A${rx.toFixed(2)},${ry.toFixed(2)} 0 0 1 ${bx},${by}`;
 }
 // 복사 표시의 모서리 = 그 카드가 **실제로 그려진** 모서리 반경(가장 둥근 꼭짓점, 높이·폭의 절반까지). 띠 꺾임용 convexOf(4~10px로 묶음)를
 // 쓰면 더 둥근 카드(14px 카드·알약 끈)에서 점선이 모서리를 깎고 지나간다(2026-11-29 소유자).
@@ -1093,7 +1115,12 @@ function drawCopyMarks(root: HTMLElement) {
     root.after(layer);
     copyLayers.set(root, layer);
   }
-  const local = localOf(layer, root);
+  // 화면 점(기기 픽셀)에 맞춘다 — 편집실은 큰 화면에서 0.9·0.8배로 줄어 카드 변이 소수 자리에 놓이는데, 그대로 그리면
+  // 점선이 변마다 다른 쪽으로 번져 상하좌우 여백이 달라 보였다(2026-11-30 소유자). 카드 변과 띄우는 거리를 둘 다 기기 픽셀로 맞추면
+  // 네 변이 같은 거리에 같은 선명도로 선다.
+  const local = snappedLocalOf(layer, root);
+  const s = scaleOf(root);
+  const grow = Math.max(1 / devicePx(), snapPx(COPY_GROW * s)) / s;
   // 여러 날 한 장(같은 일정이 칸마다 조각)은 같은 줄의 맞닿은 조각을 한 장으로 합친다 — 그것도 '그 카드 하나'다.
   const pieces = copied
     .map((el) => ({ p: copiedPiece(root, el, local), row: Math.round((el.closest("article") ?? el).getBoundingClientRect().top) }))
@@ -1114,7 +1141,7 @@ function drawCopyMarks(root: HTMLElement) {
     } else merged.push({ ...p, box: { ...p.box } });
     lastRow = row;
   }
-  const want = merged.map((m, i) => ({ key: `c${i}`, d: cardAntsPath(m.box, m.edges, m.radius) }));
+  const want = merged.map((m, i) => ({ key: `c${i}`, d: cardAntsPath(m.box, m.edges, m.radius, grow) }));
   const old = new Map<string, SVGGElement>();
   for (const g of Array.from(layer.querySelectorAll<SVGGElement>(":scope > g[data-mark]"))) old.set(g.dataset.mark ?? "", g);
   for (const w of want) {

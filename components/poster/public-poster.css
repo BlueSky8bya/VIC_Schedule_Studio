@@ -6831,7 +6831,7 @@ html[data-theme="dark"] .card-sheen {
 }
 .chain-ring.is-dash {
   stroke: var(--selection-border, #2f7fe0);
-  stroke-width: 2.5px;
+  stroke-width: 2px;
   stroke-dasharray: 6 4;
 }
 .chain-ring.is-solid {
@@ -6839,8 +6839,9 @@ html[data-theme="dark"] .card-sheen {
   stroke-width: 2px;
 }
 /* 누르지 않은 이어진 조각 쪽 — 같은 테두리를 옅고 살짝 가늘게. 누른 날짜 쪽은 더 짙고 굵게(2026-11-17 소유자). */
+/* 편집실 점선은 카드 밖 2.25px 안에서 끝난다 — 바깥을 도는 복사 점선(3px~)과 틈이 보이게(2026-11-30 소유자). */
 .chain-ring.is-dash:not(.is-linked) {
-  stroke-width: 3px;
+  stroke-width: 2.5px;
 }
 .chain-ring.is-solid:not(.is-linked) {
   stroke-width: 2.5px;
