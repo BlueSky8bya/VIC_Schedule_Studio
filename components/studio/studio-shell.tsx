@@ -3509,6 +3509,13 @@ export function StudioShell({
       }
       seamPrev.current.set(id, seam);
     }
+    // 유령이 착지 중이면 그 카드의 실물은 첫 장면부터 숨긴다 — 착지 루프의 첫 걸음은 한 프레임 뒤라, 그 사이 놓은 자리에
+    // 실물과 유령이 한 번 겹쳐 보였다(2026-11-29 실측). 나타내기는 착지가 끝날 때(landGhost finish).
+    const landing = landTargetRef.current;
+    if (landing && landGhostRef.current) {
+      const el = pills.find((p) => p.id === landing)?.el;
+      if (el) hideLanding(el);
+    }
   }, [visibleEvents, view, dragEventId, canonId]);
 
   const [dropDate, setDropDate] = useState<string | null>(null);
@@ -3650,11 +3657,27 @@ export function StudioShell({
   // 착지 중인 유령(놓은 뒤 새 자리로 빨려 들어가는 중) — 새 드래그가 시작되면 즉시 치운다.
   const landRafRef = useRef<number | null>(null);
   const landGhostRef = useRef<HTMLElement | null>(null);
+  // 착지하는 동안 숨겨 둔 실제 카드 — 유령과 실물이 한 화면에 두 장 보이지 않게(아래 landGhost).
+  const landHiddenRef = useRef<HTMLElement | null>(null);
+  // 착지 중인 카드 id(canonId) — 놓는 순간의 다시 그리기(FLIP 레이아웃 효과)가 첫 장면부터 실물을 숨기게 한다.
+  const landTargetRef = useRef<string | null>(null);
+  function hideLanding(el: HTMLElement) {
+    if (landHiddenRef.current === el) return;
+    revealLanded();
+    el.style.visibility = "hidden";
+    landHiddenRef.current = el;
+  }
+  function revealLanded() {
+    if (landHiddenRef.current) landHiddenRef.current.style.visibility = "";
+    landHiddenRef.current = null;
+  }
   function cancelLanding() {
     if (landRafRef.current !== null) cancelAnimationFrame(landRafRef.current);
     landRafRef.current = null;
     landGhostRef.current?.remove();
     landGhostRef.current = null;
+    landTargetRef.current = null;
+    revealLanded();
   }
 
   useEffect(() => {
@@ -3716,6 +3739,7 @@ export function StudioShell({
     cancelLanding(); // 앞선 착지가 남아 있으면 먼저 치운다(유령 두 장 금지)
     ghost.classList.add("landing");
     landGhostRef.current = ghost;
+    landTargetRef.current = eventId;
     // 시계는 **첫 장면부터** 잰다 — 놓는 순간의 다시 그리기가 길면(실측 0.17초) 그 시간이 첫 걸음에 통째로 들어가
     // 유령이 한 번에 멀리 튀고 반쯤 투명해진 채 나타났다(2026-11-29).
     let start = 0;
@@ -3728,6 +3752,8 @@ export function StudioShell({
       landRafRef.current = null;
       landGhostRef.current = null;
       ghost.remove();
+      landTargetRef.current = null;
+      revealLanded();
       const el = findPillEl(eventId);
       if (el) {
         el.classList.remove("just-landed");
@@ -3746,6 +3772,10 @@ export function StudioShell({
         finish();
         return;
       }
+      // 착지하는 동안 실제 카드는 숨긴다 — 유령이 곧 그 카드다. 예전엔 실물이 새 자리로 미끄러지는 동안 반투명 유령이
+      // 20~30px 뒤처져 따라가며 옅어져, 같은 카드가 두 장(하나는 흐릿한 잔상) 보였다(2026-11-29 실측 0.3초).
+      // 다시 그려지며 요소가 바뀌면(임시→실제 id) 새 요소를 숨기고 옛 것은 되돌린다.
+      hideLanding(el);
       const r = el.getBoundingClientRect();
       const nx = springStep(pos.x, vel.x, r.left, LAND_STIFF, LAND_DAMP, dt);
       const ny = springStep(pos.y, vel.y, r.top, LAND_STIFF, LAND_DAMP, dt);
@@ -3754,10 +3784,13 @@ export function StudioShell({
       vel.x = nx.vel;
       vel.y = ny.vel;
       scale += (1 - scale) * Math.min(1, dt * 14);
+      // 들린 정도(1 = 손에 든 상태, 0 = 내려앉음). 그림자와 투명도를 함께 풀어, 바꿔치는 순간 실물과 똑같아 보이게 한다.
+      const lift = Math.max(0, Math.min(1, (scale - 1) / (LIFT_SCALE - 1)));
       ghost.style.left = `${pos.x}px`;
       ghost.style.top = `${pos.y}px`;
       ghost.style.transform = `scale(${scale.toFixed(3)})`;
-      ghost.style.opacity = String(Math.max(0, 0.92 - (now - start) / LAND_MAX_MS));
+      ghost.style.opacity = (1 - 0.08 * lift).toFixed(3);
+      ghost.style.boxShadow = `0 ${(14 * lift).toFixed(1)}px ${(28 * lift).toFixed(1)}px rgb(90 70 140 / ${(20 * lift).toFixed(1)}%)`;
       if (Math.hypot(pos.x - r.left, pos.y - r.top) < 1.5) {
         finish();
         return;
