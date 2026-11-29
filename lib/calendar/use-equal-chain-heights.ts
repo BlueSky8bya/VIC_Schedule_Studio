@@ -876,6 +876,10 @@ function sheenPath(root: HTMLElement, target: SheenTarget, host: HTMLElement): s
 // 띠·꺾인 띠·줄바뀜 어느 이음이든 같은 블록 외곽(blockPath)을 쓴다. 이어지지 않은 일정은 카드 자체 링(CSS) 그대로.
 // 층은 달력 격자 바로 뒤 형제(svg.chain-ring-layer) 하나 — 칸 안에 두면 옆 칸 카드에 가려졌다(오른쪽 세로변 사고).
 const ringLayers = new WeakMap<HTMLElement, SVGSVGElement>();
+// 한 카드의 테두리 강조 순위(UI-53) — 위일수록 먼저. 고른 테두리(파란 점선)는 맨 아래라 이 중 하나라도 있으면 그리지 않는다.
+//  끌려 나간 자리('원래 위치') > 복사 중(초록 개미 행렬) > 잇기 후보 > 방금 이어짐·방금 저장(잠깐 번쩍) > 고름.
+// 편집실의 고른 테두리는 여기(SVG 층)에서만 그린다 — 카드 쪽 CSS 테두리는 없다. 그래서 순위 목록도 이 한 곳뿐이다.
+const RING_YIELDS = ["dragging-src", "is-copied", "connect-target", "just-linked", "just-saved"];
 const PICKED = ".studio-event-pill.primary-selected, .band-slot.is-picked, .public-event.detail-current";
 function drawRings(root: HTMLElement) {
   const pickedEl = root.querySelector<HTMLElement>(PICKED);
@@ -895,20 +899,31 @@ function drawRings(root: HTMLElement) {
       queue.push(...b.wraps);
     }
   }
-  // 혼자인 일정(이어짐 없음)은 카드 링이 맡는다.
   // 여러 칸 폭 한 장짜리 띠(같은 글 — 카드는 머리 하나, 뒤 칸은 손잡이)도 이어진 블록이다.
   const multiCell = (c: HTMLElement) => c.hasAttribute("data-band-head");
   const linked = blocks.length > 1 || (blocks[0]?.cards.length ?? 0) > 1 || Boolean(blocks[0]?.cards.some(multiCell));
-  const owned = new Set<HTMLElement>(linked ? blocks.flatMap((b) => b.cards) : []);
+  // 편집실의 낱장 카드도 여기서 그린다(2026-11-30 소유자) — 카드 ::after 테두리는 화면이 줄어 그려질 때 변마다 다르게
+  // 반올림돼 여백이 어긋났다. 모양 규칙은 복사 점선과 같다(mergedPieces · cardAntsPath). 시청자 화면의 낱장은 그대로 카드가 맡는다.
+  const loose =
+    !linked && pickedEl && pickedCard && pickedEl.closest(".studio-day")
+      ? Array.from(root.querySelectorAll<HTMLElement>(".studio-event-pill.primary-selected"))
+      : [];
+  const owned = new Set<HTMLElement>(linked ? blocks.flatMap((b) => b.cards) : loose);
   for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-ring-svg]"))) {
     if (!owned.has(el)) el.removeAttribute("data-ring-svg");
   }
   let layer = ringLayers.get(root);
-  if (!linked || !pickedEl || !pickedCard) {
+  if (owned.size === 0 || !pickedEl || !pickedCard) {
     layer?.replaceChildren();
     return;
   }
   for (const el of owned) if (!el.hasAttribute("data-ring-svg")) el.setAttribute("data-ring-svg", "");
+  // 테두리 강조는 한 카드에 하나만(UI-53, 2026-11-30 소유자: "두 겹 이상 겹치니 산만하다") — 고른 테두리는 순위가 가장 낮아
+  // 더 급한 표시(RING_YIELDS)가 그 카드에 있으면 물러나고, 그 표시가 사라지면 돌아온다.
+  if (RING_YIELDS.some((c) => pickedEl.classList.contains(c) || pickedCard.classList.contains(c))) {
+    layer?.replaceChildren();
+    return;
+  }
   if (!layer || !layer.isConnected) {
     layer = document.createElementNS(SVG_NS, "svg") as SVGSVGElement;
     layer.setAttribute("class", "chain-ring-layer");
@@ -920,10 +935,47 @@ function drawRings(root: HTMLElement) {
   const kind = pickedEl.closest(".studio-day") ? "dash" : "solid";
   const e = kind === "dash" ? 1 : 3; // 점선(2px)은 카드 밖 0~2px — 낱장 카드 링과 같은 자리
   const local = snappedLocalOf(layer, root);
+  if (!linked) {
+    // 착지 중 숨긴 카드, 더 급한 표시가 있는 조각은 두르지 않는다.
+    const away = loose.some((el) => el.style.visibility === "hidden" || RING_YIELDS.some((c) => el.classList.contains(c)));
+    const s = scaleOf(root);
+    const out = Math.max(1 / devicePx(), snapPx(e * s)) / s; // 띄우는 거리도 화면 점에 맞춘다(복사 점선과 같은 규칙)
+    const want = away ? [] : mergedPieces(root, loose, local).map((m) => cardAntsPath(m.box, m.edges, m.radius, out));
+    const have = Array.from(layer.querySelectorAll<SVGGElement>(":scope > g"));
+    have.forEach((g, i) => {
+      if (i >= want.length || !g.hasAttribute("data-ring-card")) g.remove();
+    });
+    want.forEach((d, i) => {
+      let g = have[i]?.isConnected ? have[i] : null;
+      if (!g) {
+        g = document.createElementNS(SVG_NS, "g") as SVGGElement;
+        g.setAttribute("data-ring-card", "");
+        g.setAttribute("class", `chain-ring-pair is-${kind}`);
+        g.innerHTML = `<path class="ring-pick chain-ring is-${kind}"/>`;
+        layer!.append(g);
+      }
+      const path = g.querySelector<SVGPathElement>("path")!;
+      if (path.getAttribute("d") !== d) path.setAttribute("d", d);
+    });
+    return;
+  }
+  for (const g of Array.from(layer.querySelectorAll<SVGGElement>(":scope > g[data-ring-card]"))) g.remove();
   const pick = local(pickedEl.getBoundingClientRect());
   // 여러 칸 폭 띠 머리를 눌렀으면 짙은 부분은 머리가 선 그 날짜 칸까지만(뒤 칸은 다른 날 조각).
   const cell = pickedEl.hasAttribute("data-band-head") ? pickedEl.closest<HTMLElement>("article") : null;
   if (cell) pick.right = Math.min(pick.right, local(cell.getBoundingClientRect()).right);
+  const copiedHere = Array.from(root.querySelectorAll<HTMLElement>(".studio-event-pill.is-copied, .band-slot.is-copied"));
+  const reach = COPY_GROW + 2;
+  const holes = copiedHere.length
+    ? "M-9999,-9999 H29999 V29999 H-9999 Z " +
+      mergedPieces(root, copiedHere, local)
+        .map((m) => {
+          const l = m.edges.joinLeft ? m.box.left : m.box.left - reach;
+          const r = m.edges.joinRight ? m.box.right : m.box.right + reach;
+          return `M${l},${m.box.top - reach} H${r} V${m.box.bottom + reach} H${l} Z`;
+        })
+        .join(" ")
+    : "";
   const old = new Map<string, SVGGElement>();
   for (const g of Array.from(layer.querySelectorAll<SVGGElement>(":scope > g[data-ring]"))) old.set(g.dataset.ring ?? "", g);
   const keep = new Set<string>();
@@ -936,7 +988,8 @@ function drawRings(root: HTMLElement) {
       g.setAttribute("data-ring", block.key);
       const id = `cr${Math.random().toString(36).slice(2, 9)}`;
       g.innerHTML =
-        `<defs><clipPath id="${id}"><rect y="-9999" height="29999"/></clipPath></defs>` +
+        `<defs><clipPath id="${id}"><rect y="-9999" height="29999"/></clipPath>` +
+        `<clipPath id="${id}h"><path clip-rule="evenodd"/></clipPath></defs>` +
         `<path class="ring-all"/><path class="ring-pick" clip-path="url(#${id})"/>`;
       layer.append(g);
     }
@@ -953,6 +1006,12 @@ function drawRings(root: HTMLElement) {
     all.style.display = whole ? "none" : "";
     top.style.display = hasPick ? "" : "none";
     for (const path of [all, top]) if (path.getAttribute("d") !== d) path.setAttribute("d", d);
+    // 한 카드에 테두리 하나(UI-53) — 이 묶음 안의 다른 카드가 복사 중이면 그 카드 폭만큼 테두리를 비운다(거긴 복사 점선이 맡는다).
+    const hole = g.querySelector<SVGPathElement>(`clipPath[id$="h"] path`);
+    if (hole && holes) {
+      if (hole.getAttribute("d") !== holes) hole.setAttribute("d", holes);
+      g.setAttribute("clip-path", `url(#${hole.parentElement!.id})`);
+    } else g.removeAttribute("clip-path");
     const clip = g.querySelector("clipPath rect");
     clip?.setAttribute("x", String(pick.left - e - 2));
     clip?.setAttribute("width", String(Math.max(0, pick.right - pick.left + (e + 2) * 2)));
@@ -1099,6 +1158,31 @@ function copiedPiece(root: HTMLElement, el: HTMLElement, local: (r: DOMRect) => 
     radius: cornerOf(el, b)
   };
 }
+// 카드 조각들을 '그려진 한 장'들로 — 여러 날 한 장(같은 일정이 칸마다 조각)은 같은 줄의 맞닿은 조각을 한 장으로 합친다.
+// 고른 테두리(낱장)와 복사 점선이 같은 모양 규칙을 쓴다.
+type CardPiece = { box: Box; edges: CardAntEdges; radius: number };
+function mergedPieces(root: HTMLElement, els: HTMLElement[], local: (r: DOMRect) => Box): CardPiece[] {
+  const pieces = els
+    .map((el) => ({ p: copiedPiece(root, el, local), row: Math.round((el.closest("article") ?? el).getBoundingClientRect().top) }))
+    .filter((x): x is { p: CardPiece; row: number } => Boolean(x.p))
+    .sort((a, b) => a.row - b.row || a.p.box.left - b.p.box.left);
+  const merged: CardPiece[] = [];
+  let lastRow: number | null = null;
+  for (const { p, row } of pieces) {
+    const prev = merged[merged.length - 1];
+    if (prev && row === lastRow && p.box.left <= prev.box.right + 3) {
+      prev.box = {
+        left: prev.box.left,
+        right: Math.max(prev.box.right, p.box.right),
+        top: Math.min(prev.box.top, p.box.top),
+        bottom: Math.max(prev.box.bottom, p.box.bottom)
+      };
+      prev.edges = { ...prev.edges, joinRight: p.edges.joinRight, wrapRight: p.edges.wrapRight };
+    } else merged.push({ ...p, box: { ...p.box } });
+    lastRow = row;
+  }
+  return merged;
+}
 function drawCopyMarks(root: HTMLElement) {
   const copied = Array.from(
     root.querySelectorAll<HTMLElement>(".studio-event-pill.is-copied, .band-slot.is-copied, .support-bar.is-copied")
@@ -1121,26 +1205,7 @@ function drawCopyMarks(root: HTMLElement) {
   const local = snappedLocalOf(layer, root);
   const s = scaleOf(root);
   const grow = Math.max(1 / devicePx(), snapPx(COPY_GROW * s)) / s;
-  // 여러 날 한 장(같은 일정이 칸마다 조각)은 같은 줄의 맞닿은 조각을 한 장으로 합친다 — 그것도 '그 카드 하나'다.
-  const pieces = copied
-    .map((el) => ({ p: copiedPiece(root, el, local), row: Math.round((el.closest("article") ?? el).getBoundingClientRect().top) }))
-    .filter((x): x is { p: NonNullable<ReturnType<typeof copiedPiece>>; row: number } => Boolean(x.p))
-    .sort((a, b) => a.row - b.row || a.p.box.left - b.p.box.left);
-  const merged: { box: Box; edges: CardAntEdges; radius: number }[] = [];
-  let lastRow: number | null = null;
-  for (const { p, row } of pieces) {
-    const prev = merged[merged.length - 1];
-    if (prev && row === lastRow && p.box.left <= prev.box.right + 3) {
-      prev.box = {
-        left: prev.box.left,
-        right: Math.max(prev.box.right, p.box.right),
-        top: Math.min(prev.box.top, p.box.top),
-        bottom: Math.max(prev.box.bottom, p.box.bottom)
-      };
-      prev.edges = { ...prev.edges, joinRight: p.edges.joinRight, wrapRight: p.edges.wrapRight };
-    } else merged.push({ ...p, box: { ...p.box } });
-    lastRow = row;
-  }
+  const merged = mergedPieces(root, copied, local);
   const want = merged.map((m, i) => ({ key: `c${i}`, d: cardAntsPath(m.box, m.edges, m.radius, grow) }));
   const old = new Map<string, SVGGElement>();
   for (const g of Array.from(layer.querySelectorAll<SVGGElement>(":scope > g[data-mark]"))) old.set(g.dataset.mark ?? "", g);

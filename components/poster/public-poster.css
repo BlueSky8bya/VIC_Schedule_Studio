@@ -6854,10 +6854,7 @@ html[data-theme="dark"] .card-sheen {
   from { opacity: 0; transform: scale(0.985); }
   to { opacity: 1; transform: scale(1); }
 }
-/* 블록 테두리가 맡은 카드([data-ring-svg])는 카드 자체 링을 끈다 — 둘이 겹치면 점선·실선이 이중으로 선다. */
-.studio-event-pill.primary-selected[data-ring-svg]::after {
-  display: none;
-}
+/* 블록 테두리가 맡은 카드([data-ring-svg])는 카드 자체 외곽선을 끈다 — 둘이 겹치면 이중으로 선다(시청자 화면. 편집실 카드는 자체 테두리가 없다). */
 .public-event.detail-current[data-ring-svg] {
   outline: none;
 }
