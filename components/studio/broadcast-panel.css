@@ -2281,9 +2281,17 @@ html[data-reduce-motion] .bp-send {
   grid-row: 1;
   min-height: var(--control-hit);
   flex-wrap: nowrap;
-  gap: var(--space-2);
   border-color: var(--line);
   padding: 0 0 var(--space-2);
+}
+
+/* 명령줄 내용은 옆으로 미는 줄 하나(.scroll-row, useScrollRow) — 좁은 화면에서 버튼이 상자 밖으로 삐져나가던 것
+   (태블릿 가로 1024px, 2026-11-30)과 화면 폭마다 따로 두던 넘침 규칙을 이 한 줄로 바꿨다. 단축키 안내 카드는 줄 밖(명령줄 기준). */
+.bp-command-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* 셸프가 화면 하단 플로팅으로 바뀐 뒤에도 안내가 아래(화면 밖)로 열리며 '눌렀는데
@@ -2292,6 +2300,21 @@ html[data-reduce-motion] .bp-send {
   top: auto;
   right: 0;
   bottom: calc(100% + var(--space-2));
+  /* 화면 위로 넘어가지 않는다 — 낮은 화면(태블릿 가로 768px)에서 제목·닫기 버튼이 화면 밖으로 잘렸다(2026-11-30).
+     제목 줄은 고정, 목록만 안에서 민다. */
+  display: flex;
+  max-height: calc(100svh - var(--broadcast-shelf-height) - var(--space-5));
+  flex-direction: column;
+}
+
+.bp-kbd-help > :not(.bp-kbd-head) {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.bp-kbd-head {
+  flex: 0 0 auto;
 }
 
 .bp-command-status {
@@ -2356,10 +2379,26 @@ html[data-reduce-motion] .bp-send {
   /* 그룹 박스 높이 통일(조화) — center면 굵기(2행) 그룹만 크고 나머지는 위아래가 떠 보였다. */
   align-items: stretch;
   padding: var(--space-1) 0;
+  /* 넘치면 옆으로 민다 — .scroll-row(아래)가 맡는다. */
+}
+
+/* ── 옆으로 미는 줄 한 길(useScrollRow) ── 스크롤바는 전역에서 숨기므로, 더 있는 쪽 끝을 흐리게 지워 '더 있다'를 알린다
+   (data-more는 훅이 넘칠 때만 단다). 세로 휠도 훅이 가로 밀기로 바꾼다. 새로 미는 줄을 만들면 이 클래스와 훅만 붙인다. */
+.scroll-row {
+  --scroll-row-fade: 28px;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
-  /* (scrollbar-width: thin 제거 — 전역 '스크롤바 없음'을 덮고 있었다, 2026-09-05 globals.css.) */
+}
+.scroll-row[data-more="end"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--scroll-row-fade)), transparent);
+}
+.scroll-row[data-more="start"] {
+  mask-image: linear-gradient(to left, #000 calc(100% - var(--scroll-row-fade)), transparent);
+}
+.scroll-row[data-more="both"] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--scroll-row-fade), #000 calc(100% - var(--scroll-row-fade)), transparent);
 }
 
 .bp-tool-group,
@@ -2610,9 +2649,9 @@ html[data-reduce-motion] .bp-layer-list .bp-layer-item {
     display: none;
   }
 
-  .bp-command-actions {
-    min-width: 0;
-    overflow-x: auto;
+  /* 남은 도구 이름은 줄어들지 않는다 — 눌리면 색 점이 반쯤 잘려 보였다. 모자라면 줄 전체를 민다. */
+  .bp-command-status {
+    flex: 0 0 auto;
   }
 
   .bp-command-button {
@@ -2817,14 +2856,6 @@ html[data-reduce-motion] .bp-layer-add:active {
 
   .bp-command-status {
     display: none;
-  }
-
-  .bp-command-bar {
-    overflow-x: auto;
-  }
-
-  .bp-command-actions {
-    min-width: max-content;
   }
 
   .bp-board-inner {

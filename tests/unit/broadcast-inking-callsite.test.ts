@@ -231,11 +231,13 @@ describe("broadcast inking callsite contracts", () => {
 
     expect(toolbar).toContain('className="bp-command-bar"');
     expect(toolbar).toContain('className="bp-command-status"');
-    expect(toolbar).toContain('className="bp-tool-deck"');
+    // 두 줄 모두 '옆으로 미는 줄' 한 길(UI-54) — 넘쳐도 상자 밖으로 나가지 않고, 넘침 규칙을 따로 두지 않는다.
+    expect(toolbar).toContain('className="bp-tool-deck scroll-row" ref={toolDeckRef}');
+    expect(toolbar).toContain('className="bp-command-scroll scroll-row" ref={commandRowRef}');
     // 굵기는 스크롤 덱이 아니라 명령줄 고정 자리(상태 텍스트 오른쪽) — 사용자 결정(2026-07-31).
     expect(toolbar).toContain('className="bp-command-widths"');
     expect(toolbar.indexOf('className="bp-command-widths"')).toBeLessThan(
-      toolbar.indexOf('className="bp-tool-deck"')
+      toolbar.indexOf('className="bp-tool-deck scroll-row"')
     );
     expect(toolbar).toContain('className="bp-tool-group bp-color-group"');
     expect(toolbar).toContain('aria-label="굵기"');
@@ -250,6 +252,9 @@ describe("broadcast inking callsite contracts", () => {
     expect(panelCss).toContain(".bp-command-bar");
     expect(panelCss).toContain(".bp-tool-deck");
     expect(panelCss).toMatch(/\.bp-tool-deck\s*\{[^}]*min-width: 0/s);
+    expect(panelCss).toMatch(/\.scroll-row\s*\{[^}]*overflow-x: auto/s);
+    // 명령줄·버튼 묶음에 화면 폭별 넘침 규칙을 다시 박지 않는다.
+    expect(panelCss).not.toMatch(/\.bp-command-(bar|actions)\s*\{[^}]*overflow-x/s);
   });
 
   it("opens custom color without changing context and restores preview context on cancel", () => {
