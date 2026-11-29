@@ -3435,11 +3435,17 @@ export function StudioShell({
     flipArmedRef.current = false;
     const skipId = armed ? flipSkipRef.current : null;
     if (armed) flipSkipRef.current = null;
+    // 읽기(자리 재기)와 쓰기(되돌림 transform)를 두 바퀴로 나눈다 — 한 장씩 재고 바로 쓰면 다음 장을 잴 때마다 화면 배치를
+    // 다시 계산한다. 움직임 시작 신호도 **한 번만** 보낸다: 예전엔 미끄러지는 카드마다 보내, 이어진 띠 맞춤(use-equal-chain-heights의
+    // equalize)이 카드 수만큼 통째로 다시 돌았다 — 놓는 순간 0.17초 멈춤의 대부분이 이것이었다(2026-11-29 실측).
+    const pills: { el: HTMLElement; id: string; last: DOMRect }[] = [];
     document.querySelectorAll<HTMLElement>(".studio-event-pill[data-eventid]").forEach((el) => {
       // temp→실제 id 교체 렌더에서도 같은 카드로 이어 붙인다(키가 바뀌면 그 카드만 활주를 놓쳤다).
       const id = el.dataset.eventid ? canonId(el.dataset.eventid) : "";
-      if (!id) return;
-      const last = el.getBoundingClientRect();
+      if (id) pills.push({ el, id, last: el.getBoundingClientRect() });
+    });
+    const sliding: HTMLElement[] = [];
+    for (const { el, id, last } of pills) {
       const busy =
         id === skipId ||
         el.classList.contains("dragging-src") ||
@@ -3461,15 +3467,29 @@ export function StudioShell({
             el.removeEventListener("transitionend", land);
           };
           el.addEventListener("transitionend", land);
-          // 이어진 띠가 같은 장면부터 따라오도록 움직임 시작을 알린다(flipSpring과 같은 신호).
-          window.dispatchEvent(new CustomEvent("vic:layout-motion", { detail: { element: el, ms: 240 } }));
-          requestAnimationFrame(() => {
-            el.style.transition = "transform var(--dur-3, 240ms) var(--ease, ease)";
-            el.style.transform = "";
-          });
+          sliding.push(el);
         }
       }
       flipRects.current.set(id, last);
+    }
+    if (sliding.length > 0) {
+      // 이어진 띠가 같은 장면부터 따라오도록 움직임 시작을 알린다(flipSpring과 같은 신호). 대상은 달력 그리드 —
+      // 듣는 쪽은 '이 요소가 내 기준 요소를 품는가'로 판정하므로 카드 하나하나 대신 그리드 하나로 충분하다.
+      const grid = sliding[0].closest<HTMLElement>(".studio-month-grid") ?? sliding[0];
+      window.dispatchEvent(new CustomEvent("vic:layout-motion", { detail: { element: grid, ms: 240 } }));
+      requestAnimationFrame(() => {
+        for (const el of sliding) {
+          el.style.transition = "transform var(--dur-3, 240ms) var(--ease, ease)";
+          el.style.transform = "";
+        }
+      });
+    }
+    for (const { el, id } of pills) {
+      const busy =
+        id === skipId ||
+        el.classList.contains("dragging-src") ||
+        el.classList.contains("just-saved") ||
+        el.classList.contains("deleting");
       // A1: 맞닿는 변(평평한 모서리)이 늘면 연결(seam-heal 빛), 줄면 끊김(seam-tear 튕김).
       const seam = el.dataset.seam ?? "";
       const prev = seamPrev.current.get(id);
@@ -3488,7 +3508,7 @@ export function StudioShell({
         }
       }
       seamPrev.current.set(id, seam);
-    });
+    }
   }, [visibleEvents, view, dragEventId, canonId]);
 
   const [dropDate, setDropDate] = useState<string | null>(null);
