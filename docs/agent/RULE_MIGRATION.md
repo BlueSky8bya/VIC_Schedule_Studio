@@ -469,7 +469,9 @@ ID 추가·삭제·중복 또는 소유 파일 변경 시 이 표와 해시를 �
 
 2026-11-29 재고 갱신: UI-52(움직임은 한 길로 — 끌기·놓기 불변식, 2026-11-29 소유자 요청)는 새로 생긴 현행 규칙이다. 589행 과거 원문에서 이관한 규칙이 아니므로 원문 대응 행은 그대로 두고 현행 재고만 맞춘다.
 
-Rule inventory SHA-256: 3d31c7f173913c1588cc71e0a274c336995b6f69fb2c0f319a0098183082351c
+2026-11-30 재고 갱신: UI-53(테두리 강조는 하나만 — 순위와 한 길, 2026-11-30 소유자 요청)은 새로 생긴 현행 규칙이다. 589행 과거 원문에서 이관한 규칙이 아니므로 원문 대응 행은 그대로 두고 현행 재고만 맞춘다.
+
+Rule inventory SHA-256: eb26855f7ac82dbc28c1e40c9251f150833f46e45230612985866139a518a110
 
 <!-- rule-migration:inventory:start -->
 | 규칙 ID | 현행 문서 |
@@ -590,4 +592,5 @@ Rule inventory SHA-256: 3d31c7f173913c1588cc71e0a274c336995b6f69fb2c0f319a009818
 | UI-50 | docs/ux/UI_RULES.md |
 | UI-51 | docs/ux/UI_RULES.md |
 | UI-52 | docs/ux/UI_RULES.md |
+| UI-53 | docs/ux/UI_RULES.md |
 <!-- rule-migration:inventory:end -->
