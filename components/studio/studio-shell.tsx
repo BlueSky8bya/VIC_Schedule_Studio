@@ -933,10 +933,6 @@ export function StudioShell({
   // 개발자 전용 "역할 미리보기"(보기 전용). 클라이언트 한정 — 쿠키/라우트는 절대 안 건드린다.
   // previewRole이 있으면 UI를 그 역할처럼 그린다(데이터·서버 권한은 그대로, 변경은 차단).
   // 새로고침하면 자동 해제(SSR은 항상 실제 역할로 렌더)되어 라우팅/쿠키 엉킴이 없다.
-  // 선택한 일정의 관심(하트) 수. 공개 스냅샷에만 있으므로 비공개 일정은 null(줄을 안 띄운다).
-  const heartCountOfSelected = selectedEventId
-    ? (schedule.viewerModePreview.events.find((e) => e.id === selectedEventId)?.heartCount ?? null)
-    : null;
   const isDeveloper = actor.role === "developer";
   const [previewRole, setPreviewRole] = useState<MembershipRole | null>(null);
   const [previewMenuOpen, setPreviewMenuOpen] = useState(false);
@@ -1409,6 +1405,13 @@ export function StudioShell({
   const selectedLiveEvent = selectedEventId
     ? (liveEvents.find((e) => e.id === selectedEventId) ?? null)
     : null;
+  // 선택한 일정의 관심(하트) 수. 수는 공개 스냅샷에서 읽고, 비공개 일정은 null(줄을 안 띄운다 — 0으로 오해되지 않게).
+  // 방금 만들거나 붙여 넣은 공개 일정은 스냅샷이 아직 옛것이라 거기 없다 — 그건 '수를 모름'이 아니라 0이다
+  // (2026-11-30: 붙여 넣은 직후 줄이 안 보이다가 새로고침·하트 뒤에야 떴다). 임시 id와 실제 id는 같은 일정으로 본다.
+  const heartCountOfSelected =
+    selectedLiveEvent?.visibilityScope === "public" && selectedLiveEvent.status !== "draft"
+      ? (schedule.viewerModePreview.events.find((e) => e.id === canonId(selectedLiveEvent.id))?.heartCount ?? 0)
+      : null;
   const teaserGateActive = Boolean(
     selectedLiveEvent &&
       teaserStillHidden(selectedLiveEvent) &&
