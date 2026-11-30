@@ -4,8 +4,6 @@ import { describe, expect, test } from "vitest";
 
 const REDESIGN_TOKENS = [
   "--broadcast-layer-width",
-  "--broadcast-mobile-layer-height",
-  "--broadcast-mobile-tray-height",
   "--broadcast-shelf-height",
   "--broadcast-source-width",
   "--control-hit",

@@ -533,45 +533,6 @@ body:has(.broadcast-panel) .tag-cpop {
   padding: 0 4px 8px;
   border-bottom: 1px solid rgb(75 68 104 / 10%);
 }
-.bp-command-status {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-}
-.bp-command-status > span {
-  padding: 3px 7px;
-  border-radius: var(--r-pill);
-  background: rgb(var(--studio-action-rgb) / 9%);
-  color: #6b5fd0;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-}
-.bp-command-status strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #2f2a45;
-  font-size: 14px;
-  font-weight: 600;
-}
-.bp-command-status strong i {
-  width: 12px;
-  height: 12px;
-  border: 1px solid rgb(47 42 69 / 22%);
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px #ffffff;
-}
-.bp-command-status em {
-  overflow: hidden;
-  color: #777088;
-  font-size: 12px;
-  font-style: normal;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .bp-command-actions,
 .bp-context-strip {
   display: inline-flex;
@@ -952,7 +913,7 @@ html[data-reduce-motion] .bp-kbd-close:active {
     var(--elev-3);
   overflow-y: auto;
 }
-.bp-layer-status {
+.bp-sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1171,7 +1132,7 @@ html[data-reduce-motion] .bp-layer-item {
   min-height: 0;
   flex: 0 1 auto; /* 필요한 만큼만 — 남은 공간을 먹어 '일정' 행을 밀어내지 않는다 */
   align-content: start;
-  gap: 8px;
+  gap: 6px;
   overflow-x: hidden;
   overflow-y: auto;
   padding: 6px 2px;
@@ -1370,20 +1331,7 @@ html[data-reduce-motion] .bp-layer-drag-ghost {
   cursor: crosshair;
   touch-action: none; /* 펜 드래그 중 스크롤 방지 */
 }
-/* 도구별 커서 — 지금 손에 뭘 들었는지 포인터만 봐도 안다(도구 상태 가시성).
-   핫스팟은 펜촉 위치(4,20). 흰 외곽선으로 어떤 배경에서도 보인다. */
-.bp-draw-surface[data-cursor="pen"] {
-  cursor:
-    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M4 20l1.5-5L17 3.5a2.1 2.1 0 0 1 3 3L8.5 18z' fill='%234b4468' stroke='white' stroke-width='1.6'/%3E%3C/svg%3E")
-      4 20,
-    crosshair;
-}
-.bp-draw-surface[data-cursor="hl"] {
-  cursor:
-    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M4 20l2-6L16 4l4 4L10 18l-6 2z' fill='%23fbbf24' stroke='white' stroke-width='1.6'/%3E%3C/svg%3E")
-      4 20,
-    crosshair;
-}
+/* 펜·형광펜 커서는 굵기·색 그대로의 점(lib/broadcast/mouse-cursor.ts) — 여기엔 스포이드만 남는다. */
 /* 스포이드 — 집을 지점을 정확히 찍어야 하므로 십자 커서 하나면 충분하다(도구 그림을 얹으면
    집는 픽셀을 가린다). */
 .bp-draw-surface[data-cursor="pick"] {
@@ -2038,40 +1986,38 @@ html[data-reduce-motion] .bp-stroke-sel {
 
 /* 좁은 사이드 칼럼(280px)에서 버튼 4개가 한 줄에 끼며 라벨이 2~3줄로 꺾이던 문제 —
    달력 헤더 문법(월 라벨 양옆 화살표)으로 재배치하고 주 행동(보내기)은 아랫줄 전폭.
-   ≤640px 가로 트레이에서는 기존 한 줄 flex를 유지한다. */
-@media (min-width: 641px) {
-  .bp-picker-head {
-    display: grid;
-    grid-template-columns: var(--control-hit) minmax(0, 1fr) var(--control-hit);
-    grid-template-rows: auto auto;
-  }
+   (휴대폰용 가로 트레이는 2026-11-30 철거 — 그림판은 휴대폰에서 열리지 않는다.) */
+.bp-picker-head {
+  display: grid;
+  grid-template-columns: var(--control-hit) minmax(0, 1fr) var(--control-hit);
+  grid-template-rows: auto auto;
+}
 
-  .bp-picker-head .bp-month-nav:nth-child(1) {
-    grid-column: 1;
-    grid-row: 1;
-  }
+.bp-picker-head .bp-month-nav:nth-child(1) {
+  grid-column: 1;
+  grid-row: 1;
+}
 
-  .bp-picker-head .bp-month-nav:nth-child(2) {
-    grid-column: 3;
-    grid-row: 1;
-  }
+.bp-picker-head .bp-month-nav:nth-child(2) {
+  grid-column: 3;
+  grid-row: 1;
+}
 
-  .bp-picker-head .bp-picker-toggle {
-    grid-column: 2;
-    grid-row: 1;
-    justify-content: center;
-    overflow: hidden;
-    padding-inline: var(--space-1);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
+.bp-picker-head .bp-picker-toggle {
+  grid-column: 2;
+  grid-row: 1;
+  justify-content: center;
+  overflow: hidden;
+  padding-inline: var(--space-1);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 
-  .bp-picker-head .bp-send {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    margin-left: 0;
-    white-space: nowrap;
-  }
+.bp-picker-head .bp-send {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-left: 0;
+  white-space: nowrap;
 }
 
 .bp-month-nav,
@@ -2316,28 +2262,6 @@ html[data-reduce-motion] .bp-send {
   flex: 0 0 auto;
 }
 
-.bp-command-status {
-  gap: var(--space-2);
-}
-
-.bp-command-status > span {
-  background: var(--selection-fill);
-  color: var(--violet);
-  font-size: var(--text-caption);
-}
-
-.bp-command-status strong {
-  color: var(--ink);
-  font-size: var(--text-body);
-  font-weight: var(--weight-semibold);
-  white-space: nowrap;
-}
-
-.bp-command-status em {
-  color: var(--muted);
-  font-size: var(--text-label);
-}
-
 .bp-command-actions {
   flex: 0 0 auto;
   gap: var(--space-1);
@@ -2370,25 +2294,40 @@ html[data-reduce-motion] .bp-send {
   color: var(--violet);
 }
 
+/* 묶음(도구·도형·색)은 줄을 꽉 채운다 — 줄 폭을 칸 수 비례로 나눠 갖고 안의 칸이 같이 넓어져, 오른쪽에 빈 띠가 남지 않는다
+   (2026-11-30 소유자: 균형·비어 보이는 곳 없이). 모자라면 다음 줄로 넘어가고 거기서도 꽉 채운다(UI-54: 밀지도 잘리지도 않는다).
+   모양은 도구 줄 폭(컨테이너) 하나로만 갈린다 — 숫자는 칸 최소 폭의 합에서 나온다:
+     1400px~      도구 · 도형 · 색 한 줄(18칸)      388 + 260 + 728 + 틈 16
+     1040~1399px  도구 · 도형 · 색 9칸 × 2줄         388 + 260 + 368 + 틈 16
+     ~1039px      도구 · 도형 / 색 한 줄(칸이 폭을 나눠 가짐, 점은 24~32px)
+     ~659px       도구 이름을 숨기고 그림만(칸 44px)   도구 + 도형 = 496
+     ~589px       색 9칸 × 2줄 */
+.bp-toolbar {
+  --bp-tool-min: calc(var(--control-hit) + var(--space-4)); /* '스포이드' 네 글자가 온전히 들어가는 폭 */
+}
+
 .bp-tool-deck {
   grid-column: 1;
   grid-row: 2;
-  /* 묶음(도구·도형·색)은 자리가 모자라면 다음 줄로 넘어간다 — 옆으로 밀어야 보이는 것이 없다(2026-11-30 소유자). */
   flex-wrap: wrap;
   gap: var(--space-2);
-  /* 그룹 박스 높이 통일(조화) — center면 굵기(2행) 그룹만 크고 나머지는 위아래가 떠 보였다. */
   align-items: stretch;
-  padding: var(--space-1) 0;
+  padding: var(--space-1) 0 0;
 }
 
 .bp-tool-group,
 .bp-tool-group:last-of-type {
-  flex: 0 0 auto;
+  flex: 6 1 auto; /* 도구 6칸 */
+  align-items: stretch;
   gap: var(--space-1);
   border: 0;
   border-radius: var(--r-lg);
   background: var(--surface-2);
   padding: var(--space-1);
+}
+
+.bp-tool-group:has(.bp-grid4) {
+  flex-grow: 4; /* 도형 4칸 — 도구와 같은 줄에서 칸 폭이 같아진다 */
 }
 
 .bp-group-label {
@@ -2401,22 +2340,20 @@ html[data-reduce-motion] .bp-send {
   gap: var(--space-1);
 }
 
-/* 44px 열에선 '형광펜/사각형' 3글자 라벨이 '형…'으로 잘렸다 — 라벨이 온전히 들어가는
-   폭(44+8px)으로 넓히고 버튼은 열을 채운다. 잘린 라벨 = 결함. */
-/* '스포이드'(4글자)까지 온전히 들어가는 폭 — 잘린 라벨은 결함이다(실측: '스포…'). */
-.bp-group-row.bp-grid4 {
-  grid-template-columns: repeat(4, calc(var(--control-hit) + var(--space-4)));
+.bp-group-row.bp-grid4,
+.bp-group-row.bp-grid6 {
+  grid-template-columns: repeat(4, minmax(var(--bp-tool-min), 1fr));
   gap: var(--space-1);
 }
-/* 도구는 한 줄 6칸 — 열 폭은 도형과 같다(그룹마다 버튼 크기가 다르면 한 줄로 안 읽힌다). */
+
 .bp-group-row.bp-grid6 {
-  grid-template-columns: repeat(6, calc(var(--control-hit) + var(--space-4)));
-  gap: var(--space-1);
+  grid-template-columns: repeat(6, minmax(var(--bp-tool-min), 1fr));
 }
 
 .bp-tool {
   width: 100%;
-  height: calc(var(--control-hit) + var(--space-2));
+  height: auto; /* 옆 묶음(색 두 줄)이 더 높으면 같이 자란다 — 위아래에 빈 띠를 두지 않는다 */
+  min-height: calc(var(--control-hit) + var(--space-2));
   border: var(--stroke-hairline) solid transparent;
   background: transparent;
   color: var(--ink-soft);
@@ -2438,24 +2375,30 @@ html[data-reduce-motion] .bp-send {
   box-shadow: var(--shadow-2);
 }
 
-/* 색 트레이 정돈(조화·리듬): 44px 원이 어깨를 붙이고 한 줄로 쭉 늘어서 답답했다 —
-   스와치를 32px로 낮추고 숨(8px 간격)을 준 뒤, [직접 고르기 | 무채색 | 유채색]을
-   헤어라인 구분선으로 끊어 리듬을 만든다. 선택 링(iOS 흰 틈 문법)은 유지. */
+/* 색 판 — 18칸(직접 고르기 + 17색). 좁은 줄에서는 제 줄을 통째로 쓰고 칸이 폭을 나눠 갖는다(점은 칸 가운데, 24~32px). */
+.bp-color-group,
+.bp-color-group:last-of-type {
+  flex: 1 1 100%;
+}
+
 .bp-colors {
-  display: flex;
-  grid-template-columns: none;
-  flex-wrap: nowrap;
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(18, minmax(24px, 1fr));
+  align-content: center;
   align-items: center;
-  gap: var(--space-2);
+  justify-items: center;
+  gap: var(--space-1) var(--space-2);
   padding-inline: var(--space-1);
 }
 
 .bp-color,
 .bp-current-color {
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  flex: 0 0 32px;
+  width: min(100%, 32px);
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
 }
 
 .bp-color {
@@ -2464,8 +2407,6 @@ html[data-reduce-motion] .bp-send {
 
 .bp-current-color {
   grid-row: auto;
-  position: relative;
-  margin-right: var(--space-2);
   padding: var(--space-1);
 }
 
@@ -2473,46 +2414,36 @@ html[data-reduce-motion] .bp-send {
   display: none;
 }
 
-/* 직접 고르기 ↔ 팔레트, 무채색(검정·회색) ↔ 유채색 사이 헤어라인 — 넓힌 틈의 정중앙. */
-.bp-current-color::after,
-.bp-colors .bp-color:nth-of-type(2)::after {
-  content: "";
-  position: absolute;
-  top: 20%;
-  right: calc(-1 * var(--space-2));
-  width: 1px;
-  height: 60%;
-  background: var(--line);
-  pointer-events: none;
+.bp-current-color i {
+  width: 62%;
+  height: auto;
+  aspect-ratio: 1;
 }
 
-.bp-colors .bp-color:nth-of-type(2) {
-  position: relative;
-  margin-right: var(--space-2);
-}
+@container bp-toolbar (min-width: 1040px) {
+  .bp-color-group,
+  .bp-color-group:last-of-type {
+    flex: 0 0 auto;
+  }
 
-/* 색 판은 두 가지 모양뿐: 한 줄에 도구·도형·색이 다 들어가는 넓은 줄(1424px~)에서만 한 줄 18칸, 그 밖에는 9칸 × 2줄
-   (17색 + 직접 고르기 = 18칸이라 줄이 딱 맞는다). 두 줄 판에서는 칸이 어긋나지 않게 묶음 사이 헤어라인·넓힌 틈을 뺀다. */
-@container bp-toolbar (max-width: 1423px) {
   .bp-colors {
-    display: grid;
     grid-template-columns: repeat(9, 32px);
-    gap: var(--space-1) var(--space-2);
-    align-content: center;
-  }
-
-  .bp-current-color,
-  .bp-colors .bp-color:nth-of-type(2) {
-    margin-right: 0;
-  }
-
-  .bp-current-color::after,
-  .bp-colors .bp-color:nth-of-type(2)::after {
-    content: none;
   }
 }
 
-/* 좁은 줄(휴대폰 가로)에서는 명령 버튼을 그림만 — 이름은 화면 낭독용으로 남긴다(지우면 버튼 이름이 사라진다). */
+@container bp-toolbar (min-width: 1400px) {
+  .bp-colors {
+    grid-template-columns: repeat(18, 32px);
+  }
+}
+
+@container bp-toolbar (max-width: 589px) {
+  .bp-colors {
+    grid-template-columns: repeat(9, minmax(24px, 1fr));
+  }
+}
+
+/* 좁은 줄에서는 이름을 접고 그림만 — 이름은 화면 낭독용으로 남긴다(지우면 버튼 이름이 사라진다). 명령 버튼과 도구가 같은 방식. */
 @container bp-toolbar (max-width: 700px) {
   .bp-command-button span {
     position: absolute;
@@ -2529,20 +2460,18 @@ html[data-reduce-motion] .bp-send {
   }
 }
 
-/* 낮거나 좁은 화면(휴대폰 세로·가로)만 예외 — 줄바꿈하면 도구 줄이 화면의 절반을 넘어 그림 자리가 사라진다(실측: 390×844에서
-   그림 자리 20px). 여기서는 도구·도형·색을 한 줄에 두고 그 줄만 옆으로 민다(예전 방식). 명령줄은 여기서도 줄바꿈이라
-   단축키 안내 카드가 잘리지 않는다. 경계는 이 한 곳 — 검사 표(broadcast-toolbar-rows)의 '낮은 화면' 줄과 같다. */
-@media (max-width: 640px), (max-height: 560px) {
-  .bp-tool-deck {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-inline: contain;
+@container bp-toolbar (max-width: 659px) {
+  .bp-toolbar > .bp-tool-deck {
+    --bp-tool-min: var(--control-hit);
   }
 
-  .bp-colors {
-    display: flex;
-    flex-wrap: nowrap;
+  .bp-tool span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
@@ -2590,12 +2519,13 @@ html[data-reduce-motion] .bp-send {
   scroll-padding-bottom: var(--broadcast-shelf-height);
 }
 
+/* 줄은 얇게(2026-11-30 소유자: 두꺼우면 레이어가 늘수록 보기 싫다) — 한 줄 44px, 펼친 줄(투명도·복제·비우기)도 한 뼘만 더. */
 .bp-layer-item {
-  min-height: calc(var(--control-hit) + var(--space-3));
+  min-height: var(--control-hit);
   border: var(--stroke-hairline) solid var(--line);
   border-radius: var(--r-control);
   background: var(--surface-2);
-  padding: var(--space-2);
+  padding: var(--space-1) var(--space-2);
 }
 
 .bp-layer-item.active {
@@ -2609,13 +2539,13 @@ html[data-reduce-motion] .bp-send {
    [손잡이 14+6 | 썸네일 56 | 그리드 갭 4 | 버튼 3×32+갭 4] = 198 ≤ 200.
    (60px 썸네일 + 36px 버튼 조합은 216으로 초과 — 눈 버튼이 썸네일을 덮었다.) */
 .bp-layer-item .bp-layer-thumb {
-  width: 56px;
-  height: 40px;
-  flex: 0 0 56px;
+  width: 48px;
+  height: 32px;
+  flex: 0 0 48px;
 }
 
 .bp-layer-item .bp-layer-thumb-bg {
-  font-size: var(--text-display);
+  font-size: var(--text-title);
 }
 
 .bp-layer-actions {
@@ -2675,23 +2605,6 @@ html[data-reduce-motion] .bp-layer-list .bp-layer-item {
     background: var(--material-bg-strong);
     -webkit-backdrop-filter: var(--material-blur);
     backdrop-filter: var(--material-blur);
-  }
-}
-
-@media (max-width: 1100px) {
-  .bp-command-status > span,
-  .bp-command-status em {
-    display: none;
-  }
-
-  /* 남은 도구 이름은 줄어들지 않는다 — 눌리면 색 점이 반쯤 잘려 보였다. 모자라면 줄 전체를 민다. */
-  .bp-command-status {
-    flex: 0 0 auto;
-  }
-
-  .bp-command-button {
-    flex: 0 0 auto;
-    padding-inline: var(--space-2);
   }
 }
 
@@ -2791,109 +2704,32 @@ html[data-reduce-motion] .bp-layer-add:active {
   }
 }
 
-@media (max-width: 640px) {
-  .bp-header {
-    min-height: calc(var(--control-hit) + var(--space-2));
-    padding: var(--space-1) var(--space-2);
+/* 휴대폰 크기에서는 그림판을 쓰지 않는다(2026-11-30 소유자) — 여는 버튼이 없고(편집실 좁은 화면 판정), 열어 둔 창이
+   이 크기로 줄면 안내만 덮는다. 그림은 그대로 남아 넓히면 이어진다. 경계는 lib/ui/breakpoints.ts MOBILE_QUERY와 같다. */
+.bp-too-small {
+  display: none;
+}
+
+@media (max-width: 640px), (max-height: 640px) and (pointer: coarse) {
+  .bp-too-small {
+    position: absolute;
+    inset: calc(var(--control-hit) + var(--space-3)) 0 0;
+    z-index: 60;
+    display: grid;
+    margin: 0;
+    place-items: center;
+    background: var(--surface-2);
+    color: var(--ink-soft);
+    padding: var(--space-5);
+    font-size: var(--text-body);
+    font-weight: var(--weight-semibold);
+    text-align: center;
   }
 
-  .bp-header h2 {
-    font-size: var(--text-ui);
-  }
-
-
-  .bp-picker {
-    top: calc(var(--control-hit) + var(--space-3));
-    right: var(--space-2);
-    left: var(--space-2);
-    width: auto;
-    height: var(--broadcast-mobile-tray-height);
-    max-height: var(--broadcast-mobile-tray-height);
-    border-radius: var(--r-lg);
-    padding: var(--space-2);
-  }
-
-
-  .bp-picker-head {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background: var(--surface);
-  }
-
+  .bp-toolbar,
+  .bp-source-col,
   .bp-main {
-    padding: var(--space-2);
-    padding-bottom: calc(var(--broadcast-shelf-height) + var(--space-2));
-  }
-
-  .bp-layers-panel {
-    top: calc(
-      var(--control-hit) + var(--space-3) + var(--broadcast-mobile-tray-height) +
-        var(--space-2)
-    );
-    right: var(--space-2);
-    left: var(--space-2);
-    width: auto;
-    height: var(--broadcast-mobile-layer-height);
-    max-height: var(--broadcast-mobile-layer-height);
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2);
-    overflow: hidden;
-  }
-
-  .bp-layers-head {
-    display: none;
-  }
-
-  .bp-layer-add {
-    min-width: var(--control-hit);
-    flex: 0 0 var(--control-hit);
-    padding: 0;
-    font-size: 0;
-  }
-
-  .bp-layer-add svg {
-    width: var(--space-4);
-    height: var(--space-4);
-  }
-
-  .bp-layer-add::before {
-    content: "+";
-    font-size: var(--text-title);
-  }
-
-  .bp-layer-list {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    gap: var(--space-2);
-    padding: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-
-  .bp-layer-item {
-    width: var(--broadcast-layer-width);
-    min-width: var(--broadcast-layer-width);
-    min-height: calc(var(--control-hit) + var(--space-2));
-  }
-
-  .bp-toolbar {
-    right: var(--space-2);
-    bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
-    left: var(--space-2);
-    border-radius: var(--r-lg);
-  }
-
-  .bp-command-status {
-    display: none;
-  }
-
-  .bp-board-inner {
-    padding: var(--space-3);
-    border-radius: var(--r-lg);
+    visibility: hidden;
   }
 }
 
@@ -2994,4 +2830,81 @@ html[data-reduce-motion] .bp-stylus-footprint {
 .bp-card.bp-teaser {
   border: 2px dashed rgb(var(--teaser-rgb) / 55%);
   background: rgb(var(--teaser-rgb) / 8%);
+}
+
+/* 고른 레이어에만 펼쳐지는 한 줄: 투명도 + 복제 + 비우기. 줄 아래에 붙어 같은 카드로 읽힌다. */
+.bp-layer-options {
+  display: flex;
+  height: 28px;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--space-1);
+  animation: bp-in var(--dur-2) var(--ease-enter, var(--ease)) backwards;
+}
+
+.bp-layer-options output {
+  width: 4ch;
+  flex: none;
+  color: var(--ink-soft);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+  text-align: right;
+}
+
+.bp-layer-opacity {
+  min-width: 0;
+  height: 24px;
+  flex: 1;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.bp-layer-opacity::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(to right, var(--violet) var(--bp-opacity), var(--line) var(--bp-opacity));
+}
+
+.bp-layer-opacity::-moz-range-track {
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(to right, var(--violet) var(--bp-opacity), var(--line) var(--bp-opacity));
+}
+
+.bp-layer-opacity::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  appearance: none;
+  border: 2px solid var(--violet);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.bp-layer-opacity::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--violet);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.bp-layer-opacity:focus-visible {
+  border-radius: var(--r-xs);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+html[data-reduce-motion] .bp-layer-options {
+  animation: none;
+}
+
+.bp-layer-options .bp-layer-btn {
+  width: 28px;
+  height: 28px;
 }

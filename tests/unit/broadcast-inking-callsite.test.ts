@@ -230,7 +230,9 @@ describe("broadcast inking callsite contracts", () => {
     );
 
     expect(toolbar).toContain('className="bp-command-bar"');
-    expect(toolbar).toContain('className="bp-command-status"');
+    // 상태 글자 줄은 없다(2026-11-30: 도구·굵기·레이어가 이미 줄에서 보인다) — 화면 낭독용 한 줄만.
+    expect(toolbar).not.toContain('className="bp-command-status"');
+    expect(toolbar).toContain('className="bp-sr-only" role="status"');
     expect(toolbar).toContain('className="bp-tool-deck"');
     // 굵기는 스크롤 덱이 아니라 명령줄 고정 자리(상태 텍스트 오른쪽) — 사용자 결정(2026-07-31).
     expect(toolbar).toContain('className="bp-command-widths"');
@@ -251,12 +253,8 @@ describe("broadcast inking callsite contracts", () => {
     expect(panelCss).toContain(".bp-tool-deck");
     expect(panelCss).toMatch(/\.bp-tool-deck\s*\{[^}]*min-width: 0/s);
     // 도구 줄은 밀지 않는다(UI-54) — 모자라면 줄바꿈하고, 그 높이는 재서 넘긴다. 넘침(스크롤) 규칙을 다시 박지 않는다.
-    // 예외는 한 곳(낮은 화면 블록)뿐 — 그 블록을 뺀 나머지에는 없어야 한다.
-    const lowScreen = "@media (max-width: 640px), (max-height: 560px) {";
-    expect(panelCss.split(lowScreen)).toHaveLength(2);
-    const [beforeLow, fromLow] = panelCss.split(lowScreen);
-    const rest = beforeLow + fromLow.slice(fromLow.indexOf("\n}\n") + 3);
-    expect(rest).not.toMatch(/\.bp-(command-bar|command-actions|tool-deck|colors)\s*\{[^}]*overflow-x/s);
+    // 예외 없음 — 휴대폰은 그림판을 열지 않는다(2026-11-30).
+    expect(panelCss).not.toMatch(/\.bp-(command-bar|command-actions|tool-deck|colors)\s*\{[^}]*overflow-x/s);
     expect(panelCss).toMatch(/\.bp-tool-deck\s*\{[^}]*flex-wrap: wrap/s);
     expect(panelSource).toContain('useReservedHeight<HTMLDivElement>(".broadcast-panel", "--broadcast-shelf-height")');
   });

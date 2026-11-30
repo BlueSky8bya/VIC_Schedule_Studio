@@ -35,6 +35,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Circle,
+  Copy,
   Crop,
   Eraser,
   Pipette,
@@ -191,7 +192,8 @@ type HistAction =
   | { t: "stroke"; stroke: Stroke }
   | { t: "cols"; before: Map<string, ColBox>; after: Map<string, ColBox>; chips?: ChipDyChange | null }
   | { t: "sent"; before: string[]; after: string[]; colsBefore: Map<string, ColBox> }
-  | { t: "layers"; before: PanelLayer[]; after: PanelLayer[] }
+  // scene: 레이어 목록과 획이 함께 바뀌는 동작(복제)의 전/후 장면 — Ctrl+Z 한 번에 같이 돌아간다.
+  | { t: "layers"; before: PanelLayer[]; after: PanelLayer[]; scene?: { before: Stroke[]; after: Stroke[] } }
   | { t: "layer-name"; id: string; before: string; after: string }
   | { t: "chips"; before: Map<string, number>; after: Map<string, number> }
   | {
@@ -212,7 +214,8 @@ function historyHasContent(action: HistAction): boolean {
     case "cols": case "chips": return action.before.size > 0 || action.after.size > 0;
     case "xform": return Boolean(action.strokes && ink(action.strokes.targets)) ||
       Boolean(action.cols && (action.cols.before.size > 0 || action.cols.after.size > 0));
-    case "layers": case "layer-name": return false;
+    case "layers": return Boolean(action.scene && (ink(action.scene.before) || ink(action.scene.after)));
+    case "layer-name": return false;
   }
 }
 
@@ -223,7 +226,8 @@ const COL_DEFAULT_W = 220;
 const COL_MIN_W = 140;
 const COL_MAX_W = 520;
 // 그리기 레이어(동적) — '일정'(날짜 카드 DOM)은 고정 기본, 나머지는 ➕로 자유 추가/삭제.
-type PanelLayer = { id: string; name: string; vis: boolean };
+// opacity: 0.1~1(없으면 1) — 캔버스 CSS 투명도로만 쓴다(획 자료는 그대로).
+type PanelLayer = { id: string; name: string; vis: boolean; opacity?: number };
 // '일정' 고정 레이어의 활성 id — 카드 선택/이동은 이 레이어가 활성일 때만.
 const BG_LAYER_ID = "__schedule__";
 
@@ -3037,7 +3041,9 @@ export function BroadcastPanel({
     }
     discardLiveStroke();
   }
+  const commitOpacityRef = useRef<() => void>(() => {});
   const doUndo = useCallback(() => {
+    commitOpacityRef.current();
     finishLiveStroke(); // 그리던 획 먼저 완성 — replay가 live를 날리는 불일치 방지(G3b-r)
     const a = histRef.current.undo();
     if (!a) return;
@@ -3080,6 +3086,11 @@ export function BroadcastPanel({
       setLayers((current) => current.map((layer) => layer.id === a.id ? { ...layer, name: a.before } : layer));
     } else {
       setLayers(a.before);
+      if (a.scene) {
+        store.setStrokes(a.scene.before);
+        setStrokeSel([]);
+        replayAll();
+      }
       // 일정은 목록 밖 고정 레이어라 그대로 유지. 사라진 그림 레이어만 사용 가능 레이어로 복귀.
       if (activeLayerId !== BG_LAYER_ID && !a.before.some((l) => l.id === activeLayerId)) {
         const fallback = resolveDrawingLayerAfterRemoval(
@@ -3095,6 +3106,7 @@ export function BroadcastPanel({
     setStrokeVersion((v) => v + 1);
   }, [store, replayAll, finishLiveStroke, onRestoreSent, activeLayerId]);
   const doRedo = useCallback(() => {
+    commitOpacityRef.current();
     finishLiveStroke();
     const a = histRef.current.redo();
     if (!a) return;
@@ -3131,6 +3143,11 @@ export function BroadcastPanel({
       setLayers((current) => current.map((layer) => layer.id === a.id ? { ...layer, name: a.after } : layer));
     } else {
       setLayers(a.after);
+      if (a.scene) {
+        store.setStrokes(a.scene.after);
+        setStrokeSel([]);
+        replayAll();
+      }
       if (activeLayerId !== BG_LAYER_ID && !a.after.some((l) => l.id === activeLayerId)) {
         const fallback = resolveDrawingLayerAfterRemoval(
           a.after,
@@ -3201,6 +3218,80 @@ export function BroadcastPanel({
     }
     pushHist({ t: "layers", before, after });
     hapticTick();
+  }
+
+  // 복제 — 획을 새 레이어 id로 베껴 장면 끝에 붙인다(레이어 안 순서 그대로라 지우개 자국도 같다). 원본 바로 위에 놓고 바로 활성.
+  function duplicateLayer(id: string) {
+    const before = layersRef.current;
+    const at = before.findIndex((l) => l.id === id);
+    if (at < 0) return;
+    finishLiveStroke();
+    layerSeq.current += 1;
+    const copyId = `layer-${layerSeq.current}`;
+    const src = before[at];
+    const after = [...before.slice(0, at), { ...src, id: copyId, name: `${src.name} 복사`.slice(0, 32) }, ...before.slice(at)];
+    const sceneBefore = [...store.strokes()];
+    const sceneAfter = [
+      ...sceneBefore,
+      ...sceneBefore.filter((x) => x.layer === id).map((x) => ({ ...x, layer: copyId, points: x.points.map((pt) => ({ ...pt })) }))
+    ];
+    // 새 줄이 일정 줄 위쪽에 끼면 일정도 한 칸 밀린다(추가와 같은 규칙).
+    const insertedAt = stackRef.current.indexOf(id);
+    setBgIndex((i) => (insertedAt >= 0 && insertedAt < i ? i + 1 : i));
+    pendingLayerRevealRef.current = { id: copyId, position: "top" };
+    store.setStrokes(sceneAfter);
+    setLayers(after);
+    setActiveLayerId(copyId);
+    pushHist({ t: "layers", before, after, scene: { before: sceneBefore, after: sceneAfter } });
+    hapticTick();
+    setStrokeVersion((v) => v + 1);
+  }
+  // 이 레이어만 비우기 — '전체 지우기'와 달리 Ctrl+Z로 돌아온다.
+  function clearLayer(id: string) {
+    finishLiveStroke();
+    const before = [...store.strokes()];
+    const after = before.filter((x) => x.layer !== id);
+    if (after.length === before.length) return;
+    store.setStrokes(after);
+    setStrokeSel([]);
+    replayAll();
+    pushHist({ t: "scene", before, after });
+    hapticTick();
+    setStrokeVersion((v) => v + 1);
+  }
+  // 투명도 — 끄는 동안은 화면만 바꾸고, 손을 떼면 한 번만 기록한다(끄는 내내 되돌리기 칸이 쌓이지 않게).
+  const opacityBeforeRef = useRef<PanelLayer[] | null>(null);
+  function setLayerOpacity(id: string, percent: number) {
+    if (!opacityBeforeRef.current) opacityBeforeRef.current = layersRef.current;
+    const opacity = Math.max(0.1, Math.min(1, percent / 100));
+    setLayers((ls) => ls.map((x) => (x.id === id ? { ...x, opacity } : x)));
+  }
+  function commitLayerOpacity() {
+    const before = opacityBeforeRef.current;
+    opacityBeforeRef.current = null;
+    if (!before) return;
+    const after = layersRef.current;
+    if (before.some((l) => (l.opacity ?? 1) !== (after.find((x) => x.id === l.id)?.opacity ?? 1))) pushHist({ t: "layers", before, after });
+  }
+  // 되돌리기 직전에도 닫는다 — 키보드로 손잡이를 옮긴 채(포커스가 아직 손잡이에) Ctrl+Z를 눌러도 방금 옮긴 것이 한 칸으로 돌아간다.
+  commitOpacityRef.current = commitLayerOpacity;
+  // 이 레이어만 보기(Alt+눈, 포토샵 관례) — 다른 줄을 잠깐 다 숨기고, 같은 눈을 다시 Alt+클릭하면 숨기기 전 그대로 돌아온다.
+  const soloRef = useRef<{ id: string; vis: Map<string, boolean>; bg: boolean } | null>(null);
+  function soloLayer(id: string) {
+    hapticTick();
+    setStrokeSel([]);
+    const solo = soloRef.current;
+    if (solo?.id === id) {
+      soloRef.current = null;
+      setLayers((ls) => ls.map((x) => ({ ...x, vis: solo.vis.get(x.id) ?? x.vis })));
+      setBgVis(solo.bg);
+      return;
+    }
+    if (!solo) soloRef.current = { id, vis: new Map(layersRef.current.map((l) => [l.id, l.vis])), bg: bgVis };
+    else solo.id = id;
+    setLayers((ls) => ls.map((x) => ({ ...x, vis: x.id === id })));
+    if (id === BG_LAYER_ID) setBgVis(true);
+    else { setBgVis(false); setColSel(new Set()); }
   }
 
   function moveLayer(id: string, direction: "up" | "down") {
@@ -3531,6 +3622,7 @@ export function BroadcastPanel({
     if (!current) return;
     const willHide = current.vis;
     if (id === activeLayerIdRef.current && willHide) setStrokeSel([]);
+    soloRef.current = null; // 손으로 눈을 바꾸면 '이 레이어만 보기'의 되돌릴 기억은 끝
     hapticTick();
     setLayers((ls) => ls.map((x) => (x.id === id ? { ...x, vis: !x.vis } : x)));
   }
@@ -4064,9 +4156,11 @@ export function BroadcastPanel({
                 aria-label="일정 카드 표시"
                 aria-pressed={bgVis}
                 className="bp-layer-btn"
-                title={bgVis ? "숨기기" : "보이기"}
+                title={`${bgVis ? "숨기기" : "보이기"} · Alt+클릭: 일정만 보기`}
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  if (e.altKey) return soloLayer(BG_LAYER_ID);
+                  soloRef.current = null;
                   hapticTick();
                   if (bgVis) setColSel(new Set());
                   setBgVis((v) => !v);
@@ -4093,6 +4187,9 @@ export function BroadcastPanel({
           </div>
         </div>
       ) : null}
+      {/* 그림판은 PC·태블릿용이다(2026-11-30 소유자: "모바일 전용 기능이 아님"). 휴대폰에선 여는 버튼이 없고,
+          열어 둔 창을 휴대폰 크기로 줄였을 때는 그림을 지우지 않고 이 안내만 덮는다 — 넓히면 그대로 이어진다. */}
+      <p className="bp-too-small" role="status">화면이 좁아요. 창을 넓히면 이어서 그릴 수 있어요.</p>
       <header className="bp-header">
         <h2>🖊️ 일정 그림판</h2>
         {/* 사용법 한 줄 설명 제거(2026-09-05 소유자: "주저리 설명 다 없애") — 버튼 이름
@@ -4112,16 +4209,11 @@ export function BroadcastPanel({
           서로 다른 역할로 읽히게 한다. role은 group — 일반 Tab 이동 계약을 유지한다. */}
       <div className="bp-toolbar" role="group" aria-label="판서 작업대" ref={shelfRef}>
         <div className="bp-command-bar">
-          <div className="bp-command-status" aria-live="polite">
-            <span>현재 작업</span>
-            <strong>
-              <i aria-hidden="true" style={{ background: penColor }} />
-              {TOOL_LABELS[tool]}
-            </strong>
-            <em>
-              펜 설정 {penWidth}px · {activeLayerName}
-            </em>
-          </div>
+          {/* 지금 도구·굵기·레이어는 줄에서 이미 보인다(켜진 도구 칸·굵기 칸·레이어 줄) — 같은 말을 글자로 또 쓰지 않는다
+              (2026-11-30 소유자: "'펜' 정보가 중복"). 화면 낭독용 한 줄만 남긴다. */}
+          <span aria-live="polite" className="bp-sr-only" role="status">
+            {TOOL_LABELS[tool]} · 굵기 {penWidth}px · {activeLayerName}
+          </span>
           {/* 굵기 — 스크롤 덱 끝에 있어 매번 가로 스크롤이 필요했다(사용자 지적). 상태 텍스트
               바로 오른쪽 고정 자리로 이동: 항상 보이고, '펜 설정 Npx' 표기와도 붙어 읽힌다. */}
           <div
@@ -4777,7 +4869,7 @@ export function BroadcastPanel({
               <canvas
                 aria-hidden="true"
                 className={`bp-canvas${l.vis ? "" : " hidden"}`}
-                style={{ zIndex: zOf(l.id) }}
+                style={{ zIndex: zOf(l.id), opacity: l.opacity }}
                 ref={(el) => {
                   const m = layerCanvases.current;
                   if (el) m.set(l.id, el);
@@ -4789,13 +4881,13 @@ export function BroadcastPanel({
                   <canvas
                     aria-hidden="true"
                     className={`bp-canvas${l.vis ? "" : " hidden"}`}
-                    style={{ zIndex: zOf(l.id) }}
+                    style={{ zIndex: zOf(l.id), opacity: l.opacity }}
                     ref={liveCanvasRef}
                   />
                   <canvas
                     aria-hidden="true"
                     className={`bp-canvas${l.vis ? "" : " hidden"}`}
-                    style={{ zIndex: zOf(l.id) }}
+                    style={{ zIndex: zOf(l.id), opacity: l.opacity }}
                     ref={predictionCanvasRef}
                   />
                 </>
@@ -4806,7 +4898,7 @@ export function BroadcastPanel({
           <div
             aria-hidden="true"
             className="bp-draw-surface"
-            data-cursor={picking ? "pick" : tool === "pen" || tool === "hl" ? tool : undefined}
+            data-cursor={picking ? "pick" : undefined}
             ref={drawSurfaceRef}
             style={{
               pointerEvents: tool === "select" && !picking ? "none" : "auto",
@@ -5044,12 +5136,11 @@ export function BroadcastPanel({
       {/* Clip Studio desktop 문법: 그림 레이어의 썸네일·이름 영역을 직접 끌어 순서 변경.
           액션은 형제 버튼이라 drag와 겹치지 않고, 일정 구조 레이어는 맨 아래 고정이다. */}
       <aside className="bp-layers-panel" aria-label="레이어">
-        <p aria-live="polite" className="bp-layer-status" role="status">
+        <p aria-live="polite" className="bp-sr-only" role="status">
           {layerOrderStatus}
         </p>
         <div className="bp-layers-head">
           <strong>레이어</strong>
-          <span>끌어서 순서 변경</span>
         </div>
         <button
           aria-label="새 그림 레이어"
@@ -5161,9 +5252,9 @@ export function BroadcastPanel({
                 aria-label={`${l.name} 표시`}
                 aria-pressed={l.vis}
                 className="bp-layer-btn"
-                title={l.vis ? "숨기기" : "보이기"}
+                title={`${l.vis ? "숨기기" : "보이기"} · Alt+클릭: 이 레이어만 보기`}
                 type="button"
-                onClick={() => toggleLayerVisibility(l.id)}
+                onClick={(e) => (e.altKey ? soloLayer(l.id) : toggleLayerVisibility(l.id))}
                data-act="bp-layer-btn">
                 {l.vis ? <Eye aria-hidden="true" size={14} /> : <EyeOff aria-hidden="true" size={14} />}
               </button>
@@ -5177,6 +5268,48 @@ export function BroadcastPanel({
                 <X aria-hidden="true" size={14} />
               </button>
             </div>
+            {/* 고른 레이어에만 펼쳐지는 한 줄(프로크리에이트·클립스튜디오 문법): 투명도 + 복제 + 비우기.
+                안 고른 줄은 그대로 한 줄이라 목록이 길어지지 않는다. 이름을 고치는 동안에도 그대로 둔다(줄 높이가 바뀌지 않게). */}
+            {l.id === activeLayerId ? (
+              <div className="bp-layer-options">
+                <input
+                  aria-label={`${l.name} 투명도`}
+                  aria-valuetext={`${Math.round((l.opacity ?? 1) * 100)}%`}
+                  className="bp-layer-opacity"
+                  data-act="bp-layer-opacity"
+                  data-activity-manual=""
+                  max={100}
+                  min={10}
+                  step={5}
+                  style={{ "--bp-opacity": `${(((l.opacity ?? 1) * 100 - 10) / 90) * 100}%` } as React.CSSProperties}
+                  title="투명도"
+                  type="range"
+                  value={Math.round((l.opacity ?? 1) * 100)}
+                  onBlur={commitLayerOpacity}
+                  onChange={(e) => setLayerOpacity(l.id, Number(e.currentTarget.value))}
+                  onPointerUp={commitLayerOpacity}
+                />
+                <output aria-hidden="true">{Math.round((l.opacity ?? 1) * 100)}%</output>
+                <button
+                  aria-label={`${l.name} 복제`}
+                  className="bp-layer-btn"
+                  title="복제"
+                  type="button"
+                  onClick={() => duplicateLayer(l.id)}
+                 data-act="bp-layer-duplicate">
+                  <Copy aria-hidden="true" size={14} />
+                </button>
+                <button
+                  aria-label={`${l.name} 비우기`}
+                  className="bp-layer-btn"
+                  title="이 레이어만 비우기 — Ctrl+Z로 되돌려요"
+                  type="button"
+                  onClick={() => clearLayer(l.id)}
+                 data-act="bp-layer-clear">
+                  <Eraser aria-hidden="true" size={14} />
+                </button>
+              </div>
+            ) : null}
           </div>
           );
         })}
