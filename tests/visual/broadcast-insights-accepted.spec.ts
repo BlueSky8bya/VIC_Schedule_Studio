@@ -78,8 +78,7 @@ test("drawing cancel preserves ink focus and undo then confirmed close starts em
   await page.keyboard.press("Escape");await expect(ask(page)).toHaveCount(0);expect(await ink(page)).toBe(pixels);
   await expect(page.getByRole("button",{name:"일정 그림판 닫기",exact:true})).toBeFocused();
   await page.keyboard.press("Control+z");await expect.poll(()=>ink(page)).toBe(0);
-  await page.keyboard.press("Escape");await expect(ask(page)).toBeVisible();
-  await page.getByRole("button",{name:"계속 그리기",exact:true}).click();await page.keyboard.press("Control+y");await expect.poll(()=>ink(page)).toBe(pixels);
+  await page.keyboard.press("Control+y");await expect.poll(()=>ink(page)).toBe(pixels);
   await page.keyboard.press("Escape");await expect(ask(page)).toBeVisible();await page.keyboard.press("Tab");await page.keyboard.press("Enter");await expect(board(page)).toHaveCount(0);
   await page.locator('[data-act="open-drawing-board"]').click();await page.locator(".bp-draw-surface").waitFor();expect(await ink(page)).toBe(0);await page.keyboard.press("Control+z");expect(await ink(page)).toBe(0);
   await finish(page,info,s.proof,{pixels,cancelPreservedInkAndFocus:true,redoProtected:true,confirmedReopenEmpty:true});
@@ -118,9 +117,15 @@ test("drawing sent card selection clears before close and removed card history s
   await page.getByRole("checkbox",{name:/^6월 1일(?:,| \(|$)/}).first().click();await page.locator('[data-act="bp-send"]').click();
   await expect(page.getByRole("button",{name:"6월 1일 그림판에서 빼기",exact:true})).toBeVisible();
   await page.getByRole("button",{name:"6월 1일 그림판에서 빼기",exact:true}).click();
+  // 뺀 카드는 닫기 전까지 Ctrl+Z로 돌아온다. 돌아온 카드가 판에 있으면 닫을 때 묻는다.
+  await page.keyboard.press("Control+z");await expect(page.getByRole("button",{name:"6월 1일 그림판에서 빼기",exact:true})).toBeVisible();
   await page.keyboard.press("Escape");if(!await ask(page).count())await page.keyboard.press("Escape");await expect(ask(page)).toBeVisible();
-  await page.getByRole("button",{name:"계속 그리기",exact:true}).click();await page.keyboard.press("Control+z");await expect(page.getByRole("button",{name:"6월 1일 그림판에서 빼기",exact:true})).toBeVisible();
-  await finish(page,info,s.proof,{removedCardRecoverable:true});
+  await page.getByRole("button",{name:"계속 그리기",exact:true}).click();
+  // 다시 빼서 판이 비면 묻지 않고 닫힌다(2026-11-30 소유자: 빈 판에서 "지워져요" 안내는 필요 없다).
+  await page.getByRole("button",{name:"6월 1일 그림판에서 빼기",exact:true}).click();
+  await page.keyboard.press("Escape");if(await board(page).count())await page.keyboard.press("Escape");
+  await expect(ask(page)).toHaveCount(0);await expect(board(page)).toHaveCount(0);
+  await finish(page,info,s.proof,{removedCardRecoverable:true,emptyBoardClosesWithoutAsking:true});
 });
 test("drawing hidden ink and full-clear history boundaries remain intact",async({page,context,baseURL},info)=>{
   const s=await setup(page,context,baseURL!);await openBoard(page);await draw(page);

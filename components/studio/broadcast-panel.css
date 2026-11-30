@@ -2519,9 +2519,9 @@ html[data-reduce-motion] .bp-send {
   scroll-padding-bottom: var(--broadcast-shelf-height);
 }
 
-/* 줄은 얇게(2026-11-30 소유자: 두꺼우면 레이어가 늘수록 보기 싫다) — 한 줄 44px, 펼친 줄(투명도·복제·비우기)도 한 뼘만 더. */
+/* 줄은 얇게(2026-11-30 소유자: 두꺼우면 레이어가 늘수록 보기 싫다) — 모든 줄이 같은 한 줄 40px. 설정(투명도·복제·비우기)은 목록 위 한 곳. */
 .bp-layer-item {
-  min-height: var(--control-hit);
+  min-height: calc(var(--control-hit) - var(--space-1));
   border: var(--stroke-hairline) solid var(--line);
   border-radius: var(--r-control);
   background: var(--surface-2);
@@ -2832,14 +2832,19 @@ html[data-reduce-motion] .bp-stylus-footprint {
   background: rgb(var(--teaser-rgb) / 8%);
 }
 
-/* 고른 레이어에만 펼쳐지는 한 줄: 투명도 + 복제 + 비우기. 줄 아래에 붙어 같은 카드로 읽힌다. */
+/* 고른 그림 레이어의 설정 한 줄(목록 위): 투명도 + 복제 + 비우기. */
 .bp-layer-options {
   display: flex;
   height: 28px;
-  grid-column: 1 / -1;
+  flex: none;
   align-items: center;
   gap: var(--space-1);
-  animation: bp-in var(--dur-2) var(--ease-enter, var(--ease)) backwards;
+  padding-inline: var(--space-1);
+}
+
+.bp-layer-options :disabled {
+  opacity: 0.38;
+  cursor: default;
 }
 
 .bp-layer-options output {
@@ -2898,10 +2903,6 @@ html[data-reduce-motion] .bp-stylus-footprint {
   border-radius: var(--r-xs);
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
-}
-
-html[data-reduce-motion] .bp-layer-options {
-  animation: none;
 }
 
 .bp-layer-options .bp-layer-btn {

@@ -45,7 +45,12 @@ export async function guardCompanionQa(page: Page, context: BrowserContext, base
   page.on("pageerror", error => proof.errors.push(error.message));
   page.on("response", response => {
     const url = new URL(response.url()); if (url.origin !== origin.origin || response.status() !== 200 || !/^\/_next\/static\/chunks\/.+\.js$/.test(url.pathname)) return;
-    proof.pending.push((async () => { const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex"); proof.chunks.push({ path: url.pathname, served: digest(await response.body()), local: digest(readFileSync(resolve(directory, "static", url.pathname.slice("/_next/static/".length)))) }); })().catch(error => { proof.errors.push(`chunk check: ${String(error)}`); }));
+    proof.pending.push((async () => { const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex"); proof.chunks.push({ path: url.pathname, served: digest(await response.body()), local: digest(readFileSync(resolve(directory, "static", url.pathname.slice("/_next/static/".length)))) }); })().catch(error => {
+      // The browser drops a response body once the page navigates away (reload/back/forward right after the chunk arrived).
+      // That is "could not read", not "served the wrong bytes" — every chunk that was read must still match.
+      if (/No resource with given identifier|Target page, context or browser has been closed/.test(String(error))) return;
+      proof.errors.push(`chunk check: ${String(error)}`);
+    }));
   });
   await context.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());

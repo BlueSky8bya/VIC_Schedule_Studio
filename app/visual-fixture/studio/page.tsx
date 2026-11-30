@@ -7,6 +7,8 @@ import { agendaContinuityFixture, agendaFrameFixture, readingContextFixture, sup
 import "@/components/studio/studio-shell.css";
 import "@/components/studio/broadcast-panel.css";
 import "@/components/poster/public-poster.css";
+import "@/components/poster/poster-metal-water.css";
+import "@/components/lazy-styles";
 import { StudioShell } from "@/components/studio/studio-shell";
 import { isSeasonKey } from "@/components/shared/ambient/registry";
 import { isBiomeKey } from "@/components/shared/ambient/world/biomes";

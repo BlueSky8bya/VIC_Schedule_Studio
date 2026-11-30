@@ -205,20 +205,6 @@ type HistAction =
   // 부분 선택이 획을 분할해 장면 배열 구조가 바뀔 때 — 전/후 장면 스냅샷(얕은 배열 복사).
   | { t: "scene"; before: Stroke[]; after: Stroke[] };
 
-function historyHasContent(action: HistAction): boolean {
-  const ink = (strokes: Stroke[]) => strokes.some((stroke) => stroke.tool !== "eraser");
-  switch (action.t) {
-    case "stroke": return action.stroke.tool !== "eraser";
-    case "scene": return ink(action.before) || ink(action.after);
-    case "sent": return action.before.length > 0 || action.after.length > 0;
-    case "cols": case "chips": return action.before.size > 0 || action.after.size > 0;
-    case "xform": return Boolean(action.strokes && ink(action.strokes.targets)) ||
-      Boolean(action.cols && (action.cols.before.size > 0 || action.cols.after.size > 0));
-    case "layers": return Boolean(action.scene && (ink(action.scene.before) || ink(action.scene.after)));
-    case "layer-name": return false;
-  }
-}
-
 // 판서판 위 날짜 컬럼의 자유 배치 상태(그림판답게 끌어서 이동·크기 조절 — 선택 도구에서만).
 // h: 세로 손잡이로 정한 명시 높이(minHeight). 없으면 내용 높이(자동).
 type ColBox = { x: number; y: number; w: number; h?: number };
@@ -655,11 +641,12 @@ export function BroadcastPanel({
       cancelDiscard();
       return false;
     }
-    // Empty layer/tool changes alone are not work to discard. Both history stacks
-    // count: an undone stroke or removed card can still be recovered until close.
+    // 묻는 기준은 **지금 판에 있는 것**뿐이다: 그림(획·그리는 중인 획)이나 보낸 일정이 하나라도 있으면 묻는다.
+    // 판이 비어 있으면 묻지 않고 닫는다 — 되돌려서 지운 것(다시 실행으로 살릴 수 있는 기록)만 남은 빈 판에서
+    // "작성 내용이 지워져요"가 뜨면 지울 것이 없는데 묻는 셈이다(2026-11-30 소유자).
     const hasWork = store.strokes().some((stroke) => stroke.tool !== "eraser") ||
       Boolean(drawingRef.current && drawingRef.current.tool !== "eraser") ||
-      sentRef.current.length > 0 || histRef.current.some(historyHasContent);
+      sentRef.current.length > 0;
     if (hasWork) {
       discardOpenerRef.current = document.activeElement as HTMLElement | null;
       // The color picker is a body portal outside this board's inert siblings.
@@ -5150,6 +5137,56 @@ export function BroadcastPanel({
          data-act="새 그림 레이어">
           ＋ 새 레이어
         </button>
+        {/* 고른 그림 레이어의 설정 한 줄(클립스튜디오 문법: 목록 위 한 곳) — 투명도 + 복제 + 비우기.
+            줄마다 펼치지 않는다: 줄은 전부 같은 얇은 한 줄로 남는다(2026-11-30 소유자: 줄이 두꺼우면 보기 싫다).
+            일정 줄을 골랐을 때는 자리를 지킨 채 꺼 둔다(목록이 위아래로 흔들리지 않게). */}
+        {(() => {
+          const l = activeLayer ?? { id: "", name: "레이어", vis: true, opacity: 1 };
+          const off = !activeLayer;
+          return (
+        <div aria-label={`${l.name} 설정`} className="bp-layer-options" role="group">
+        <input
+          aria-label={`${l.name} 투명도`}
+          aria-valuetext={`${Math.round((l.opacity ?? 1) * 100)}%`}
+          className="bp-layer-opacity"
+          data-act="bp-layer-opacity"
+          data-activity-manual=""
+          max={100}
+          min={10}
+          step={5}
+          style={{ "--bp-opacity": `${(((l.opacity ?? 1) * 100 - 10) / 90) * 100}%` } as React.CSSProperties}
+          title="투명도"
+          type="range"
+              disabled={off}
+          value={Math.round((l.opacity ?? 1) * 100)}
+          onBlur={commitLayerOpacity}
+          onChange={(e) => setLayerOpacity(l.id, Number(e.currentTarget.value))}
+          onPointerUp={commitLayerOpacity}
+        />
+        <output aria-hidden="true">{Math.round((l.opacity ?? 1) * 100)}%</output>
+        <button
+          aria-label={`${l.name} 복제`}
+          className="bp-layer-btn"
+              disabled={off}
+          title="복제"
+          type="button"
+          onClick={() => duplicateLayer(l.id)}
+         data-act="bp-layer-duplicate">
+          <Copy aria-hidden="true" size={14} />
+        </button>
+        <button
+          aria-label={`${l.name} 비우기`}
+          className="bp-layer-btn"
+              disabled={off}
+          title="이 레이어만 비우기 — Ctrl+Z로 되돌려요"
+          type="button"
+          onClick={() => clearLayer(l.id)}
+         data-act="bp-layer-clear">
+          <Eraser aria-hidden="true" size={14} />
+        </button>
+      </div>
+          );
+        })()}
         <div
           className="bp-layer-list"
           ref={layerListRef}
@@ -5268,48 +5305,6 @@ export function BroadcastPanel({
                 <X aria-hidden="true" size={14} />
               </button>
             </div>
-            {/* 고른 레이어에만 펼쳐지는 한 줄(프로크리에이트·클립스튜디오 문법): 투명도 + 복제 + 비우기.
-                안 고른 줄은 그대로 한 줄이라 목록이 길어지지 않는다. 이름을 고치는 동안에도 그대로 둔다(줄 높이가 바뀌지 않게). */}
-            {l.id === activeLayerId ? (
-              <div className="bp-layer-options">
-                <input
-                  aria-label={`${l.name} 투명도`}
-                  aria-valuetext={`${Math.round((l.opacity ?? 1) * 100)}%`}
-                  className="bp-layer-opacity"
-                  data-act="bp-layer-opacity"
-                  data-activity-manual=""
-                  max={100}
-                  min={10}
-                  step={5}
-                  style={{ "--bp-opacity": `${(((l.opacity ?? 1) * 100 - 10) / 90) * 100}%` } as React.CSSProperties}
-                  title="투명도"
-                  type="range"
-                  value={Math.round((l.opacity ?? 1) * 100)}
-                  onBlur={commitLayerOpacity}
-                  onChange={(e) => setLayerOpacity(l.id, Number(e.currentTarget.value))}
-                  onPointerUp={commitLayerOpacity}
-                />
-                <output aria-hidden="true">{Math.round((l.opacity ?? 1) * 100)}%</output>
-                <button
-                  aria-label={`${l.name} 복제`}
-                  className="bp-layer-btn"
-                  title="복제"
-                  type="button"
-                  onClick={() => duplicateLayer(l.id)}
-                 data-act="bp-layer-duplicate">
-                  <Copy aria-hidden="true" size={14} />
-                </button>
-                <button
-                  aria-label={`${l.name} 비우기`}
-                  className="bp-layer-btn"
-                  title="이 레이어만 비우기 — Ctrl+Z로 되돌려요"
-                  type="button"
-                  onClick={() => clearLayer(l.id)}
-                 data-act="bp-layer-clear">
-                  <Eraser aria-hidden="true" size={14} />
-                </button>
-              </div>
-            ) : null}
           </div>
           );
         })}

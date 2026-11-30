@@ -10,6 +10,9 @@ import { resolveCurrentActor } from "@/lib/auth/actor";
 import "@/components/poster/public-poster.css";
 import "@/components/studio/studio-shell.css";
 import "@/components/studio/broadcast-panel.css";
+import "@/components/poster/poster-metal-water.css";
+// 늦게 불러오는 부품(밥통·검색·설정 등)의 스타일 — 따로 늦게 오면 그동안 화면 갱신이 붙잡힌다(그 파일 머리말).
+import "@/components/lazy-styles";
 
 // 접근 가드 — 스튜디오(/studio 이 그룹 전체)는 비시청자(owner/developer)
 // 전용. 시청자(비로그인 포함)가 URL로 직접 들어오면 공개 포스터 `/`로 돌려보낸다. 공개 `/`가

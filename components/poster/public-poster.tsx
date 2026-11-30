@@ -178,6 +178,8 @@ import { useIdleAfter } from "@/lib/ui/use-idle";
 import "./public-poster.css";
 // 금생수 스킨(시청자 화면 = 편집실과 같은 뉘앙스, ADR-0016) — 기본 CSS 뒤에 와서 색·질감만 덮는다.
 import "./poster-metal-water.css";
+// 늦게 불러오는 부품의 스타일도 첫 화면에 싣는다(이유·규칙은 그 파일 머리말).
+import "@/components/lazy-styles";
 import { PremiereStage } from "./premiere/premiere-stage";
 import { CompanionDetailBridge } from "./viewer-companion/companion-detail-bridge";
 const ViewerCompanion = dynamic(() => import("./viewer-companion/viewer-companion"), { ssr: false });
