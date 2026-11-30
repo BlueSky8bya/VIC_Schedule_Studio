@@ -17,6 +17,7 @@ let conflict: boolean;
 let databaseError: boolean;
 let role: number;
 let broadcastDay: string;
+let hasBand: boolean;
 let fetcher: ReturnType<typeof vi.fn>;
 let rpc: ReturnType<typeof vi.fn>;
 
@@ -25,7 +26,7 @@ beforeEach(() => {
   job = null; commits = []; published = "old-profile";
   files = [{ chat: chat("main"), duration: 600_000 }];
   broken = new Set(); failView = false; conflict = false; databaseError = false; role = 101;
-  broadcastDay = "2020-01-01";
+  broadcastDay = "2020-01-01"; hasBand = true;
   rpc = vi.fn((name: string, args: Commit) => {
     const run = async () => {
     if (name === "search_known_people") return { data: [], error: null };
@@ -42,7 +43,8 @@ beforeEach(() => {
   });
   mocks.admin.mockReturnValue({ rpc, from: (table: string) => {
     const chain = { select: () => chain, eq: () => chain, order: () => chain, abortSignal: () => chain,
-      maybeSingle: async () => ({ data: table === "vod_archive" ? { title: "테스트", auth_no: role, broadcast_day: broadcastDay } : structuredClone(job), error: null }),
+      maybeSingle: async () => ({ data: table === "vod_archive" ? { title: "테스트", auth_no: role, broadcast_day: broadcastDay }
+        : table === "vod_chat_bin_pack" ? (hasBand ? { title_no: 42 } : null) : structuredClone(job), error: null }),
       limit: async () => ({ data: [], error: null }) };
     return chain;
   } });
@@ -64,6 +66,24 @@ async function run(budget = 60, ms = 35_000) {
 }
 
 describe("resumable chat analysis", () => {
+  it("fills the band run by run for a replay with nothing published, but keeps an existing band whole until the pass ends", async () => {
+    files = [{ chat: chat("main"), duration: 1_200_000 }];
+    hasBand = false; published = null;
+    await run(1);
+    expect(commits[0].p_job.complete).toBe(false);
+    expect(published).toMatchObject({ bins: [{ bin: 0, msgs: 1 }] });
+    hasBand = true; // what the first run just published
+    await run(1);
+    expect((published as { bins: unknown[] }).bins).toHaveLength(2);
+    await run(60);
+    expect(commits.at(-1)!.p_job.complete).toBe(true);
+    expect((published as { bins: unknown[] }).bins).toHaveLength(4);
+
+    job = null; commits = []; published = "old-profile";
+    await run(1);
+    expect(commits[0].p_snapshot).toBeNull();
+    expect(published).toBe("old-profile");
+  });
   it("skips a missing first file, preserves its offset and retries it without double counting later files", async () => {
     files = [{ chat: chat("missing"), duration: 32_000 }, { chat: chat("main"), duration: 600_000 }];
     broken.add("missing");

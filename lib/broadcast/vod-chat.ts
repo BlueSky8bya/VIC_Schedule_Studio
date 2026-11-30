@@ -193,6 +193,8 @@ async function loadKnownPeople(supabase: NonNullable<ReturnType<typeof createSup
 type StoredBin = { msgs: number; speakers: number; laugh: number; terms: Record<string, number> };
 export type ChatJobState = {
   sourceKey: string; cursor: number; missing: number[]; chunks: number; messages: number; retries: number;
+  /** First collection of a replay that has nothing published yet: its band may fill in as the pieces arrive. */
+  growing?: boolean;
   terms: Record<string, Record<string, number>>;
   bins: Record<string, StoredBin>;
   people: Record<string, { greetings: number; mentions: number }>;
@@ -268,15 +270,17 @@ export async function syncVodChat(titleNos: number[], chunkBudget = 60, timeBudg
     // 시간 예산을 남은 대상 수로 나눈다(2026-09-27) — 안 나누면 첫 VOD(옛 백필)가 35초를 다 먹어
     // 뒤의 대상(방금 올라온 방송)은 매 실행 손도 못 댔다(실측: 한 실행에 1~2개만 갱신).
     const target = createWorkBudget(Math.floor(work.remaining() / (list.length - i)));
-    const [archive, previous, labels] = await Promise.all([
+    const [archive, previous, labels, pack] = await Promise.all([
       db.from("vod_archive").select("title,auth_no,broadcast_day,upload,thumb,duration_ms").eq("title_no", titleNo)
         .abortSignal(work.signal(5000)).maybeSingle(),
       db.from("vod_chat_job").select("revision,state,complete").eq("title_no", titleNo)
         .abortSignal(work.signal(5000)).maybeSingle(),
       db.from("vod_chapter_index").select("label").eq("title_no", titleNo).order("sec")
-        .abortSignal(work.signal(5000)).limit(400)
+        .abortSignal(work.signal(5000)).limit(400),
+      db.from("vod_chat_bin_pack").select("title_no").eq("title_no", titleNo)
+        .abortSignal(work.signal(5000)).maybeSingle()
     ]);
-    if (archive.error || previous.error || labels.error) { ok = false; continue; }
+    if (archive.error || previous.error || labels.error || pack.error) { ok = false; continue; }
     // 전체 공개(101) + 구독자 전용 다시보기(107, 0156). 업로드 영상은 생방 채팅이 없다.
     if (!archive.data) continue;
     const authNo = archive.data.auth_no;
@@ -303,8 +307,12 @@ export async function syncVodChat(titleNos: number[], chunkBudget = 60, timeBudg
       offset += f.durationSec; // preserve fractional/missing-file offsets
     }
     const sourceKey = createHash("sha256").update(JSON.stringify([files, [...words].sort()])).digest("hex");
-    let state = prev?.state && prev.state.sourceKey === sourceKey && !prev.complete
-      ? structuredClone(prev.state) : newState(sourceKey);
+    const resumed = !!prev?.state && prev.state.sourceKey === sourceKey && !prev.complete;
+    let state = resumed ? structuredClone(prev!.state!) : newState(sourceKey);
+    // A brand-new replay used to show a flat band until every piece was in (about 20 minutes for a 14-hour
+    // broadcast, 2026-11-30). With nothing published there is nothing to protect, so that first pass publishes
+    // what it has after each run. A replay that already has a band keeps it whole until the new pass is complete.
+    if (!resumed) state.growing = !pack.data;
     let gainedChunks = 0, gainedMessages = 0;
     const previousCursor = state.cursor;
     // Empty/unavailable metadata is retryable; preserve the previous checkpoint.
@@ -359,7 +367,9 @@ export async function syncVodChat(titleNos: number[], chunkBudget = 60, timeBudg
       p_job: { state: complete ? null : state, complete, chunks: state.chunks, messages: state.messages,
         nextRetryAt: new Date(Date.now() + retryMs).toISOString() },
       // Preserve previous profile until a full source traversal; publish valid portions despite gaps.
-      p_snapshot: traversed && state.chunks > 0 && (gainedChunks > 0 || previousCursor < plan.length) ? chatSnapshot(state) : null
+      // The one exception is a first pass with nothing published yet (state.growing): it publishes as it goes.
+      p_snapshot: state.chunks > 0 && (traversed ? gainedChunks > 0 || previousCursor < plan.length
+        : state.growing === true && gainedChunks > 0) ? chatSnapshot(state) : null
     }).abortSignal(work.signal(5000));
     if (error) { ok = false; continue; }
     if (applied) { vods++; chunks += gainedChunks; messages += gainedMessages; }
