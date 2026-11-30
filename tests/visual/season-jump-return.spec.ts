@@ -7,6 +7,8 @@ import { openCompanionHome, placeCompanionOnHomeFloor } from "./helpers/companio
 import { enterCompanionMeadow, placeCompanionOnExposedBackground } from "./helpers/companion-outdoor";
 import { fulfillReadOnlyFont } from "./helpers/readonly-font";
 import { companionTraceMode } from "./helpers/companion-evidence-policy";
+import { keepCompanionStoredMotion } from "./helpers/companion-settings";
+import edition from "@/lib/ui/viewer-companion/appearance-edition.json";
 
 const fonts = new Set([...readFileSync("app/fonts.css", "utf8").matchAll(/url\("(https:\/\/[^"\s]+\.woff2?)"\)/g)].map(match => match[1]));
 // These native frame/latency oracles measure one active seasonal world.
@@ -16,6 +18,9 @@ test.describe.configure({ mode: "serial" });
 test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 1920, height: 1100 }, serviceWorkers: "block", video: { mode: "on", size: { width: 1920, height: 1080 } }, trace: companionTraceMode() });
 test.setTimeout(90000);
 test.beforeEach(async ({ page, context, baseURL }, info) => {
+  // storageState is replaced above, so the config's stored-motion key is gone: without it the seeded `roam: false`
+  // no longer holds the companion still (movement stopped being a setting on 2026-11-19).
+  await keepCompanionStoredMotion(page);
   const origin = new URL(baseURL!).origin;
   await context.route("**/*", route => {
     const request = route.request(), url = new URL(request.url());
@@ -261,16 +266,23 @@ test("slow jump packets keep the resident painted through immediate departure", 
   await openCompanionHome(page); await placeCompanionOnHomeFloor(page);
   let release!: () => void, requested = 0;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  await page.route(/\/companion\/hd\/vitamin-action-0[3456]-/, async route => { requested++; await pending; await route.continue(); });
+  // The four jump packets (action rows 3..6) under their shipped names: since 68b46f11 (2026-11-18) the page asks for
+  // the appearance edition's files, not the vitamin-action-0N parents this route used to name.
+  const jumpPackets = new Set(edition.packets.filter(packet => /\/vitamin-action-0[3456]-/.test(packet.parentSrc)).map(packet => packet.src));
+  expect(jumpPackets.size).toBe(4);
+  await page.route(url => jumpPackets.has(url.pathname), async route => { requested++; await pending; await route.continue(); });
   try {
     await enterCompanionMeadow(page); const meadow = page.locator(".vc-meadow-walk");
     await expect(meadow).toBeVisible({ timeout: 1000 });
     await expect(meadow).toHaveAttribute("data-state", "jump");
-    const ink = await meadow.locator("canvas").evaluate(node => {
+    // The resident is drawn on one of two canvases since 68b46f11 (the plain body, or the composite that adds the
+    // coloured ears). Whichever one is actually shown must carry ink.
+    const ink = await meadow.locator("canvas").evaluateAll(nodes => nodes.some(node => {
       const canvas = node as HTMLCanvasElement;
+      if (!canvas.width || !canvas.checkVisibility({ visibilityProperty: true })) return false;
       const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
       return data.some((value, index) => index % 4 === 3 && value > 0);
-    }); expect(ink).toBe(true);
+    })); expect(ink).toBe(true);
     await expect(meadow).toHaveAttribute("data-state", "idle", { timeout: 2000 });
     expect(requested).toBeGreaterThan(0);
   } finally { release(); }

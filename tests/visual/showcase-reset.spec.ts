@@ -1,7 +1,8 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { SETTINGS_EPOCH, SETTINGS_EPOCH_KEY } from "@/lib/ui/motion";
 import { fulfillReadOnlyFont } from "./helpers/readonly-font";
+import { showcaseTrigger, unfoldSidePanel } from "./helpers/companion-outdoor";
 
 const fonts=new Set([...readFileSync('app/fonts.css','utf8').matchAll(/url\("(https:\/\/[^"\s]+\.woff2?)"\)/g)].map(m=>m[1]));
 test.beforeEach(async({page,context,baseURL})=>{
@@ -16,18 +17,12 @@ test.beforeEach(async({page,context,baseURL})=>{
   await page.addInitScript(({epoch,key})=>{localStorage.setItem(key,epoch);localStorage.setItem('vic.gfxPref','max');localStorage.setItem('vic.gfx',JSON.stringify({mode:'full',v:3,at:Date.now()}));localStorage.setItem('vic.sound','off');},{epoch:SETTINGS_EPOCH,key:SETTINGS_EPOCH_KEY});
 });
 
-async function showcaseTrigger(page: Page) {
-  await page.waitForFunction(() => Boolean(window.__vicAmbient));
-  const section = page.locator('[data-panel-section-toggle="season"]:visible').first();
-  if (await section.getAttribute('aria-expanded') === 'false') await section.click();
-  return page.locator('[data-act="ambient-showcase"]:visible').first();
-}
-
 test("showcase background clicks cannot activate hidden studio controls", async ({page}) => {
   await page.addInitScript(() => localStorage.setItem("vic.ambient", "on"));
   await page.route("**/api/studio-write", route => route.fulfill({json:{ok:true}}));
   await page.goto("/visual-fixture/studio?role=developer&y=2026&m=3");
   await page.waitForFunction(() => Boolean(window.__vicAmbient));
+  await unfoldSidePanel(page);
   const tags=page.locator('[data-panel-section-toggle="tag-filter"]:visible').first();
   if(await tags.getAttribute('aria-expanded')==='false')await tags.click();
   const hiddenButton=page.locator('.tag-legend-filter').first();

@@ -14,6 +14,7 @@ import { samplePublicScheduleData } from "@/lib/schedules/sample-public-data";
 import { openCompanionHome, placeCompanionOnHomeFloor } from "./helpers/companion-home";
 import { settlePanelLayout } from "./helpers/panel-layout";
 import { fulfillReadOnlyFont } from "./helpers/readonly-font";
+import { keepCompanionStoredMotion } from "./helpers/companion-settings";
 
 const output = process.env.COMPANION_MEMORY_OUTPUT ?? ".scratch-pw/memory-expansion-observations";
 const fonts = new Set([...readFileSync(resolve("app/fonts.css"), "utf8").matchAll(/url\("(https:\/\/[^"\s]+\.woff2?)"\)/g)].map(m => m[1]));
@@ -24,6 +25,9 @@ const save = (name: string, value: unknown) => { mkdirSync(output, { recursive: 
 test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: "block", viewport: { width: 1440, height: 1000 } });
 test.setTimeout(240000);
 test.beforeEach(async ({ page, context, baseURL }) => {
+  // storageState is replaced above, so the config's stored-motion key is gone: without it the seeded `roam: false`
+  // no longer holds the companion still (movement stopped being a setting on 2026-11-19).
+  await keepCompanionStoredMotion(page);
   const proof: Proof = { rejected: [], errors: [], notes: [] }; proofs.set(page, proof);
   page.on("pageerror", error => proof.errors.push(error.message));
   const origin = new URL(baseURL!).origin;

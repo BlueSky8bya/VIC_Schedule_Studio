@@ -1,6 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { guardCompanionQa } from "./helpers/companion-qa";
 
+// The production build registers /sw.js, whose worker fetches the real public "/" for its offline snapshot.
+// That read is outside this synthetic fixture (the guard rightly rejects it), so the worker is blocked here
+// exactly as in every other guarded spec; the offline worker has its own spec (offline-worker-browser).
+test.use({ serviceWorkers: "block" });
+
 for (const access of ["sub", "plus"] as const) for (const width of [1440, 390]) {
   test(`subscriber ${access} initial and chapter seek stays external at ${width}px`, async ({ page, context, baseURL }) => {
     const proof = await guardCompanionQa(page, context, baseURL!);

@@ -33,7 +33,7 @@ test.beforeEach(async ({ page, context, baseURL }) => {
   });
 });
 
-test("138 unconfigured refreshes stay random while explicit choice survives preview and reload", async ({ page }) => {
+test("138 unconfigured refreshes keep the settled child while explicit choice survives preview and reload", async ({ page }) => {
   await setup(page, "studio", true);
   const read = async (manual = false) => {
     const home = await openCompanionHome(page); await home.getByRole("button", { name: "빅타민 수첩 열기", exact: true }).click();
@@ -42,17 +42,18 @@ test("138 unconfigured refreshes stay random while explicit choice survives prev
     await expect(dialog.getByRole("tablist", { name: "빅타민 프로필", exact: true }).getByRole("tab", { name: "함께 지내기", exact: true })).toHaveAttribute("aria-selected", "true");
     const group = dialog.getByRole("radiogroup", { name: "빅타민 성격", exact: true }); await expect(group.getByRole("radio")).toHaveCount(9);
     const current = await group.locator('[aria-checked="true"]').innerText();
-    await expect(dialog.locator(".rhh-personality-random .rhh-group-foot")).toHaveText(manual ? "직접 고른 성격이라 새로고침해도 그대로예요." : "고르지 않았다면 새로고침마다 무작위로 정해져요.");
+    await expect(dialog.locator(".rhh-personality-random .rhh-group-foot")).toHaveText(manual ? "직접 고른 성격이라 새로고침해도 그대로예요." : "함께 지내는 빅타민의 성격은 다음에 와도 이어져요.");
     await expect(dialog.getByRole("button", { name: "무작위로 되돌리기", exact: true })).toBeEnabled({ enabled: manual });
     await dialog.getByRole("button", { name: "닫기", exact: true }).click(); await expect(dialog).toBeHidden();
     expect(Object.values(COMPANION_PERSONALITY_NAMES)).toContain(current.trim()); return current.trim();
   };
   const initial = await read();
   const refreshed: string[] = [];
-  // Independent draws may repeat. Unit tests enumerate all nine exact draws;
-  // this bounded native smoke observes actual documents without RNG injection.
+  // ADR-0032 superseded the per-document reroll: the first automatic draw is settled on this device
+  // (vic.companionIndividual.v1) and every later document returns that same child. No RNG injection.
   for (let i = 0; i < 8; i++) { await page.reload(); await page.bringToFront(); await settlePanelLayout(page); refreshed.push(await read()); }
-  expect(new Set(refreshed).size).toBeGreaterThan(1);
+  expect(refreshed).toEqual(Array(8).fill(initial));
+  expect(await page.evaluate(names => names[JSON.parse(localStorage.getItem("vic.companionIndividual.v1")!).personality as keyof typeof names], COMPANION_PERSONALITY_NAMES)).toBe(initial);
   await chooseCompanionPersonality(page, "mischievous"); expect(await read(true)).toBe("사고뭉치");
   await page.locator(".io-preview").click(); await expect(page.locator(".viewer-fullscreen .poster-page")).toBeVisible(); await settlePanelLayout(page);
   expect(await read(true)).toBe("사고뭉치");

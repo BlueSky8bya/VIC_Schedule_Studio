@@ -21,7 +21,9 @@ for(const surface of ['viewer','preview'] as const)for(const width of [1440,390]
  for(const item of cases){
   const card=page.locator(`${surface==='preview'?'.viewer-fullscreen ':''}${width===390?'.agenda-event':'.public-event'}[data-eventid="${item.id}"]`).first();await card.click();const dialog=page.getByRole('dialog',{name:'일정 상세',exact:true});await expect(dialog).toContainText(item.text);
   const action=dialog.getByRole('link',{name:'Google 캘린더에 추가',exact:true});await action.focus();const opened=page.waitForEvent('popup');if(width===390)await action.click();else await page.keyboard.press('Enter');const popup=await opened;await popup.waitForLoadState('domcontentloaded');const url=new URL(destinations.at(-1)!);
-  expect(url.searchParams.get('text')).toBe(item.text);expect(url.searchParams.get('details')).toBe(item.details);expect(url.searchParams.get('stz')).toBe('Asia/Seoul');expect(url.searchParams.get('action')).toBe('TEMPLATE');expect(url.searchParams.has('authuser')).toBe(false);await popup.close();expect(page.url()).toBe(original);await expect(dialog).toBeVisible();await dialog.getByRole('button',{name:'닫기',exact:true}).click();await expect(dialog).toHaveCount(0);
+  expect(url.searchParams.get('text')).toBe(item.text);expect(url.searchParams.get('details')).toBe(item.details);expect(url.searchParams.get('stz')).toBe('Asia/Seoul');expect(url.searchParams.get('action')).toBe('TEMPLATE');expect(url.searchParams.has('authuser')).toBe(false);await popup.close();expect(page.url()).toBe(original);await expect(dialog).toBeVisible();
+  // Since 2026-10-26 (UI_RULES "Viewer detail reading order") the phone sheet has both the swipe grip and the 44px X, each named 닫기; close with the X.
+  const closeX=dialog.locator('[data-act="close-detail"]');await expect(closeX).toHaveAccessibleName('닫기');await closeX.click();await expect(dialog).toHaveCount(0);
  }
  expect(destinations).toHaveLength(3);await finish(page,info,proof,{surface,width,examples:cases,syntheticGoogleDestination:true,actualGoogleLoginOrSave:false,originalDetailRetained:true});
 });

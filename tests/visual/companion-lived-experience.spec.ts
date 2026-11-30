@@ -283,7 +283,7 @@ for (const surface of ["viewer", "studio"] as const) {
         ignoredFood = { id: (await food.getAttribute("data-food"))!, kind: (await food.getAttribute("data-kind"))! as CompanionFoodKind };
         const landingCueOffset = (await sounds(page)).length;
         await dragFoodToFeet(page, food, { x: floor.x + 24, y: floor.y - 70 });
-        await expect.poll(async () => (await sounds(page)).slice(landingCueOffset)).toContain("land");
+        await expect.poll(async () => (await sounds(page)).slice(landingCueOffset)).toContain("food-land");
         await expect.poll(() => food.evaluate((node, floor) => {
           const m = (window as unknown as CompanionPointWindow).vcPoint(node);
           return Math.abs(m.x - floor.x - 24) < 2 && Math.abs(m.y - floor.y) < 2;
@@ -443,7 +443,7 @@ for (const surface of ["viewer", "studio"] as const) {
     // A real release above the existing floor gives the food its ordinary
     // gravity/landing boundary. No landing callback or geometry is supplied.
     await dragFoodToFeet(page, food, { x: floor.x + 24, y: floor.y - 90 });
-    await expect.poll(async () => { const cues = (await sounds(page)).slice(cueOffset), feed = cues.indexOf("feed"); return feed >= 0 && cues.slice(feed + 1).includes("land"); }).toBe(true);
+    await expect.poll(async () => { const cues = (await sounds(page)).slice(cueOffset), feed = cues.indexOf("feed"); return feed >= 0 && cues.slice(feed + 1).includes("food-land"); }).toBe(true);
     const before = await memory(page); evidence.get(page)!.care.push({ phase: "before-meal", value: before, id, kind, successfulCues: (await sounds(page)).slice(cueOffset) });
     const spawned = await collection(page); expect(spawned?.foods ?? []).not.toContain(kind);
     evidence.get(page)!.care.push({ phase: "spawned-food-is-not-consumed", collection: spawned, id, kind });

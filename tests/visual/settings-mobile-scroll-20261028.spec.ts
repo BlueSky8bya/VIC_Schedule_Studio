@@ -57,6 +57,12 @@ test('Settings mobile320 real vertical scroll after30px', async ({page, context,
       await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: start + (end - start) * i / 18}]});
       await page.waitForTimeout(12);
     }
+    // Rest the finger before lifting. A quick lift starts a fling, and a fling that has reached the end of the pane stays
+    // active with no visible movement; Chrome spends the next tap on stopping it and sends no click. scrollRest() cannot
+    // see that state (scrollTop is already still), so the control under test looked dead although it was never pressed.
+    await page.waitForTimeout(140);
+    await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x, y: end}]});
+    await page.waitForTimeout(40);
     await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
     await page.waitForTimeout(120);
     scrolls.push(await pane.evaluate(e => e.scrollTop));

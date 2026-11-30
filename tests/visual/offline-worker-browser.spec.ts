@@ -4,6 +4,8 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 
 // Isolated synthetic origin: no Next server, app environment, credentials or DB.
 const source = readFileSync("public/sw.js", "utf8");
+// The worker's own cache name: a version bump clears old caches and must not need an edit here (v7 → v8, 46c78e47).
+const CACHE = source.match(/const CACHE = "(vic-offline-v\d+)"/)![1];
 const key = "/__offline_snapshot";
 type RequestProof = { path: string; navigation: boolean; cookie: boolean };
 let server: Server, origin: string;
@@ -71,10 +73,10 @@ test("native credentials omission and persisted freshness survive a real worker 
   await session.send("ServiceWorker.enable");
   await register(page, context);
   await expect.poll(() => cached(page)).toContain("public-one");
-  await expect.poll(() => page.evaluate(async () => {
-    const cache = await caches.open("vic-offline-v7");
+  await expect.poll(() => page.evaluate(async name => {
+    const cache = await caches.open(name);
     return (await cache.keys()).filter(request => request.url.includes("/_next/static/")).length;
-  })).toBe(2);
+  }, CACHE)).toBe(2);
   expect(requests.find(req => req.path === "/" && req.navigation)?.cookie).toBe(true);
   expect(snapshots()).toHaveLength(1); expect(snapshots()[0].cookie).toBe(false);
   await expect.poll(() => [...versions.values()].find(item => item.scriptURL === `${origin}/sw.js` && item.runningStatus === "running")?.versionId).toBeTruthy();

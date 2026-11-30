@@ -5,13 +5,23 @@ import { resolve } from "node:path";
 import { getTodayKst, nowKstHm } from "@/lib/calendar/month";
 import { SETTINGS_EPOCH, SETTINGS_EPOCH_KEY } from "@/lib/ui/motion";
 import { DEFAULT_COMPANION_PREFERENCES } from "@/lib/ui/viewer-companion/preferences";
+import { expectHeaderControlsUsable, measureHeaderControls } from "./helpers/mobile-header-controls";
+import { fulfillDeveloperReportCountRead } from "./helpers/developer-report-read";
 
 // Before is an observation, never a PASS for the known date-reading defect.
 const phase = process.env.CONTEXT_GALLERY_PHASE ?? "after";
 if (phase !== "before" && phase !== "after") throw new Error("CONTEXT_GALLERY_PHASE must be before or after");
-const baseURL = process.env.CONTEXT_GALLERY_BASE_URL ?? "http://127.0.0.1:3100";
-const origin = new URL(baseURL).origin;
-if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname)) throw new Error("Gallery requires a loopback synthetic-fixture server");
+// The fixture server is the one the Playwright config names (its baseURL). An explicit CONTEXT_GALLERY_BASE_URL still
+// overrides it for a before/after gallery against another loopback build. The former hard-coded :3100 default sent
+// every request to whatever happened to listen there whenever the suite ran from a config on another port.
+const overrideBaseURL = process.env.CONTEXT_GALLERY_BASE_URL;
+function loopbackOrigin(value: string | undefined) {
+  if (!value) throw new Error("Gallery requires a baseURL (Playwright config or CONTEXT_GALLERY_BASE_URL)");
+  const origin = new URL(value).origin;
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname)) throw new Error("Gallery requires a loopback synthetic-fixture server");
+  return origin;
+}
+if (overrideBaseURL) loopbackOrigin(overrideBaseURL);
 const artifacts = resolve(".scratch-pw/mobile-reading", `${phase}-${getTodayKst()}-${nowKstHm().replace(":", "")}-${process.pid}-${Date.now()}`);
 const today = "2026-10-20", yesterday = "2026-10-19", eventId = "reading-stream-20-a";
 const active20 = ["reading-goods", "reading-story", "reading-vote"].sort();
@@ -37,9 +47,10 @@ const status = (page: Page) => root(page).locator(".m-settings-slot [role=status
 const editor = (page: Page) => page.locator('.m-edit-sheet[role="dialog"]');
 const editable = (page: Page) => flow(page).locator(`.agenda-event[data-eventid="${eventId}"]`);
 
-test.use({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
+test.use({ ...(overrideBaseURL ? { baseURL: overrideBaseURL } : {}), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, baseURL }) => {
+  const origin = loopbackOrigin(baseURL);
   mkdirSync(artifacts, { recursive: true });
   const manifest = readFileSync(resolve(process.env.VISUAL_TEST_BUILD_DIR ?? ".next", "server/server-reference-manifest.json"));
   const proof: Proof = {
@@ -71,6 +82,8 @@ test.beforeEach(async ({ page }) => {
     }
     // These tests stay in the actual owner/developer surface. No preview read
     // Server Action is required or allowlisted; all unexpected POSTs fail.
+    // One named read is answered locally: the developer header's report-inbox badge (helpers/developer-report-read.ts).
+    if (fulfillDeveloperReportCountRead(route)) return;
     if (mutation) {
       proof.blockedMutations.push(`${request.method()} ${url.pathname}`);
       return route.fulfill({ status: 500, body: "Synthetic gallery rejected an unknown mutation" });
@@ -111,7 +124,7 @@ test.afterEach(async ({ page }, info) => {
 /** Capture in the browser immediately after two render frames. No 180ms sleep
  * or retrying date assertion may conceal a delayed reading-context update. */
 async function measure(page: Page, anchor?: { date: string; top: number }) {
-  return root(page).evaluate(async (surface, anchor) => {
+  const captured = await root(page).evaluate(async (surface, anchor) => {
     const flow = surface.querySelector<HTMLElement>(".agenda-flow")!;
     const board = surface.querySelector<HTMLElement>(".agenda-support-board")!;
     const header = surface.querySelector<HTMLElement>(".agenda-header")!;
@@ -150,10 +163,6 @@ async function measure(page: Page, anchor?: { date: string; top: number }) {
     const caption = month.querySelector<HTMLElement>(".mobile-month-caption");
     const captionInk = document.createRange();
     if (caption) captionInk.selectNodeContents(caption);
-    const controls = [...header.querySelectorAll<HTMLElement>("button")].filter(node => node.getBoundingClientRect().width > 0).map(node => {
-      const rect = node.getBoundingClientRect(), hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-      return { name: node.getAttribute("aria-label") ?? node.textContent?.trim(), ...bounds(node), right: rect.right, bottom: rect.bottom, hit: Boolean(hit && (hit === node || node.contains(hit))) };
-    });
     const follow = board.querySelector<HTMLElement>('[data-act="agenda-support-follow-view"]');
     const meta = board.querySelector(".asc-meta")?.cloneNode(true) as HTMLElement | undefined;
     meta?.querySelectorAll(".asc-range").forEach(node => node.remove());
@@ -165,7 +174,7 @@ async function measure(page: Page, anchor?: { date: string; top: number }) {
       month: { ...bounds(month), centreX: monthBox.x + monthBox.width / 2,
         labelFull: [...ink.getClientRects()].every(r => r.left >= monthBox.left - .5 && r.right <= monthBox.right + .5 && r.top >= monthBox.top - .5 && r.bottom <= monthBox.bottom + .5) },
       saveCaption: { text: caption?.textContent, full: Boolean(caption && captionInk.getClientRects().length > 0 && [...captionInk.getClientRects()].every(r => r.left >= monthBox.left - .5 && r.right <= monthBox.right + .5 && r.top >= monthBox.top - .5 && r.bottom <= monthBox.bottom + .5)) },
-      rows, dominantDate: dominant?.date, notices, controls,
+      rows, dominantDate: dominant?.date, notices,
       cards: [...flow.querySelectorAll<HTMLElement>(".agenda-event[data-eventid]")].map(node => ({ id: node.dataset.eventid!, ...bounds(node) })),
       readingDate: board.dataset.readingDate, presentedDate: board.dataset.presentedDate, held: board.dataset.held,
       dateLabel: `${meta?.textContent ?? ""} ${follow?.textContent ?? ""}`.trim(), followName: follow?.getAttribute("aria-label"),
@@ -178,21 +187,14 @@ async function measure(page: Page, anchor?: { date: string; top: number }) {
       scrollY, flowScrollTop: flow.scrollTop, documentHeight: document.documentElement.scrollHeight, viewport: { width: innerWidth, height: innerHeight }
     };
   }, anchor);
+  // Header buttons do not take part in the date reading above; they are read with the shared phone-header helper.
+  return { ...captured, controls: await root(page).locator(".agenda-header button").evaluateAll(measureHeaderControls) };
 }
 type Metrics = Awaited<ReturnType<typeof measure>>;
 
 function controlsAreUsable(metrics: Metrics) {
   expect(metrics.month.labelFull, "Full month remains readable in the centred 44px control").toBe(true);
-  for (const [index, control] of metrics.controls.entries()) {
-    expect(control.width, control.name).toBeGreaterThanOrEqual(44);
-    expect(control.height, control.name).toBeGreaterThanOrEqual(44);
-    expect(control.hit, control.name).toBe(true);
-    for (const previous of metrics.controls.slice(0, index)) {
-      const area = Math.max(0, Math.min(control.right, previous.right) - Math.max(control.x, previous.x))
-        * Math.max(0, Math.min(control.bottom, previous.bottom) - Math.max(control.y, previous.y));
-      expect(area, `${control.name}/${previous.name} must not overlap`).toBe(0);
-    }
-  }
+  expectHeaderControlsUsable(metrics.controls);
 }
 
 function stable(before: Metrics, after: Metrics) {

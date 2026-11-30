@@ -126,7 +126,8 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "다음 달", exact: true }).first().click();
     await expect.poll(() => new URL(page.url()).searchParams.get("month")).toBe("2027-02");
     await page.getByRole("button", { name: /기록/ }).first().click(); await expect(page.locator(".pi-sheet")).toBeVisible();
-    await page.locator(".pi-close").click(); await expect(page.locator(".pi-sheet")).toHaveCount(0); await page.waitForTimeout(150);
+    // Since ba9a0196 (2026-10-26) the record sheet's month arrows share the .pi-close skin; the X is the one named 닫기.
+    await page.locator(".pi-sheet").getByRole("button", { name: "닫기", exact: true }).click(); await expect(page.locator(".pi-sheet")).toHaveCount(0); await page.waitForTimeout(150);
     await page.getByRole("button", { name: "다음 달", exact: true }).first().click();
     await expect.poll(() => new URL(page.url()).searchParams.get("month")).toBe("2027-03");
     await finish(page, info, state.proof, { width, copied, historyStatePreserved: true, sameMonthRecipient: true, overlayBackAndXThenNext: true });

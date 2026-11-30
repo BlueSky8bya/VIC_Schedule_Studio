@@ -62,6 +62,9 @@ for(const surface of ['viewer','studio'] as const)for(const width of [1440,1920]
   }
   const today=page.locator(studio?'.studio-day.today':'.public-day.today');await expect(today).toHaveCount(1);
   const geometry=await page.evaluate(({studio})=>{
+    // elementFromPoint answers only inside the viewport, and the row that holds today depends on the day the suite
+    // runs: on the 30th it is the last row, below the fold at the largest text size. Bring both ribbons into view first.
+    [...document.querySelectorAll<HTMLElement>('.support-bar.sb-head[data-supportid="cozy-period-goods"],.support-bar.sb-head[data-supportid="cozy-support"]')].at(-1)?.scrollIntoView({block:'center'});
     const cell=document.querySelector(studio?'.studio-day.today':'.public-day.today')!,ring=getComputedStyle(cell,'::after'),r=cell.getBoundingClientRect();
     return [...document.querySelectorAll<HTMLElement>('.support-bar.sb-head[data-supportid="cozy-period-goods"],.support-bar.sb-head[data-supportid="cozy-support"]')].map(bar=>{
       const span=bar.querySelector('span')!,box=span.getBoundingClientRect(),b=bar.getBoundingClientRect();

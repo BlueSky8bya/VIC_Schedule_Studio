@@ -6,6 +6,7 @@ import { SETTINGS_EPOCH, SETTINGS_EPOCH_KEY } from "@/lib/ui/motion";
 import { fulfillReadOnlyFont } from "./helpers/readonly-font";
 import { openCompanionHome, placeCompanionOnHomeFloor } from "./helpers/companion-home";
 import { enterCompanionMeadow, placeCompanionOnExposedBackground } from "./helpers/companion-outdoor";
+import { keepCompanionStoredMotion } from "./helpers/companion-settings";
 
 const output = process.env.MEADOW_SESSION_OUTPUT ?? (process.env.COMPANION_QA_OUTPUT ? `${process.env.COMPANION_QA_OUTPUT}/meadow-session` : ".scratch-pw/meadow-session-proof");
 const fonts = new Set([...readFileSync("app/fonts.css", "utf8").matchAll(/url\("(https:\/\/[^"\s]+\.woff2?)"\)/g)].map(match => match[1]));
@@ -14,6 +15,9 @@ const fonts = new Set([...readFileSync("app/fonts.css", "utf8").matchAll(/url\("
 test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: "block", video: { mode: "on", size: { width: 1920, height: 1080 } }, trace: { mode: "retain-on-failure", snapshots: false, screenshots: false, sources: true } });
 test.setTimeout(110000);
 test.beforeEach(async ({ page, context, baseURL }, info) => {
+  // storageState is replaced above, so the config's stored-motion key is gone: without it the seeded `roam: false`
+  // no longer holds the companion still (movement stopped being a setting on 2026-11-19).
+  await keepCompanionStoredMotion(page);
   mkdirSync(output, { recursive: true }); const origin = new URL(baseURL!).origin;
   await context.route("**/*", route => {
     const request = route.request(), url = new URL(request.url());

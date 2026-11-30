@@ -4119,6 +4119,7 @@ export function PublicPoster({
               ));
             })
           )}
+          {legalFooter}
         </div>
       </section>
       </AgendaSupportContext>
@@ -4338,6 +4339,23 @@ export function PublicPoster({
     else if (rehearsalSeen.current) setRehearsal(undefined);
   }, [rehearsal, premiere.frame.phase]);
   premiereBlockedRef.current = Boolean(sheet || dayVodPop || monthPick || (agendaDetail && !agendaDetail.event.teaser));
+
+  // 약관 한 줄은 한 번만 만든다. PC 달력에서는 표면 아래 흐름에, 폰 목록에서는 날짜 목록의 마지막 줄로 넣는다 —
+  // 폰은 화면 한 장 안에서 목록만 스크롤하는 틀이라, 목록 밖에 두면 문서가 그만큼 길어져 목록 끝에서 화면 전체가 밀린다.
+  const legalFooter = (
+    <SiteLegalFooter
+    end={
+      canRehearsePremiere && previewNav ? (
+        <div className="pm-rehearsal-tools" data-pm-exit="3">
+          <button className="pm-rehearsal" data-act="premiere-rehearsal" type="button" data-tip="가상 일정으로 공개 연출 시험"
+            onClick={() => setRehearsal({ startedAt: syncedNow(), offsets: [20, 23], rehearsal: true })}>
+            무대 리허설
+          </button>
+        </div>
+      ) : null
+    }
+  />
+  );
 
   return (
     <main
@@ -5291,18 +5309,7 @@ export function PublicPoster({
 
       {/* 개인정보처리방침·이용약관 한 줄(2026-11-13 소유자) — 표면(data-export-surface) 밖, 달력 맨 아래 흐름.
           개발자 시험 도구(무대 리허설)는 같은 줄 오른쪽 끝에 — 높이를 맞춰 한 줄로 보이게(2026-11-13 소유자). */}
-      <SiteLegalFooter
-        end={
-          canRehearsePremiere && previewNav ? (
-            <div className="pm-rehearsal-tools" data-pm-exit="3">
-              <button className="pm-rehearsal" data-act="premiere-rehearsal" type="button" data-tip="가상 일정으로 공개 연출 시험"
-                onClick={() => setRehearsal({ startedAt: syncedNow(), offsets: [20, 23], rehearsal: true })}>
-                무대 리허설
-              </button>
-            </div>
-          ) : null
-        }
-      />
+      {showAgenda ? null : legalFooter}
 
       {/* 하단 중앙 [⇤ | 패널 | ⇥] — 편집실과 같은 부품·같은 자리(2026-09-17 소유자). 자리 선택(⇤ ⇥)은 관리자·개발자
           (avatarSlot)만, 일반 시청자·비로그인은 접기/펼치기 하나. /onair 고정 scene엔 없다(사람이 안 만진다). */}

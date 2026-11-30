@@ -1,14 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectQuietCompanionVisible } from "./helpers/companion-overlay";
 import { companionPlayfulSwitch, setCompanionPlayful } from "./helpers/companion-settings";
+import { showSettingsTab } from "./helpers/settings-window";
 
 // Settings redesign stage 3: the companion block has four pages under one shared
 // power header. The settings gear opens on "설정", a single page of cards with no
 // sub-tabs; look, character and learning live on "함께 지내기".
 async function openCompanionSettings(page: Page) {
   await page.getByRole("button", { name: "설정", exact: true }).click();
-  const tab = page.getByRole("tab", { name: "빅타민", exact: true });
-  if (await tab.isVisible()) await tab.click();
+  await showSettingsTab(page, "빅타민");
   return page.locator("#rhh-tab-companion-panel");
 }
 const pages = (panel: Locator) => panel.getByRole("tablist", { name: "빅타민 프로필", exact: true });
@@ -134,11 +134,20 @@ test("the character can be returned to the random draw without touching other ch
   await panel.getByRole("radiogroup", { name: "빅타민 성격", exact: true }).getByRole("radio", { name: "깔끔이", exact: true }).click();
   await expect(random).toBeEnabled();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("vic.viewerCompanion")!))).toMatchObject({ personality: "tidy", personalitySource: "manual", roam: false, soundVolume: 25 });
+  // Since 2026-11-26 (7824a797, ADR-0032) the button draws a character once, right away, and that one stays;
+  // it no longer keeps the hand-picked one until the next load. Fix the draw so the result is known: the last of nine.
+  await page.evaluate(() => { const held = window as typeof window & { realRandom?: () => number }; held.realRandom = Math.random; Math.random = () => 0.999; });
   await random.click();
   await expect(random).toBeDisabled();
+  await page.evaluate(() => { Math.random = (window as typeof window & { realRandom?: () => number }).realRandom!; });
   const after = await page.evaluate(() => JSON.parse(localStorage.getItem("vic.viewerCompanion")!));
-  expect(after).toMatchObject({ version: 1, enabled: false, personality: "tidy", roam: false, soundVolume: 25 });
+  expect(after).toMatchObject({ version: 1, enabled: false, personality: "balanced", roam: false, soundVolume: 25 });
   expect(after.personalitySource).toBeUndefined();
+  // The drawn character is the selected card, and a reload keeps it.
+  const drawn = panel.getByRole("radiogroup", { name: "빅타민 성격", exact: true }).locator('[role="radio"][aria-checked="true"]');
+  await expect(drawn).toHaveAttribute("data-act-opt", "balanced");
+  await page.reload();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("vic.viewerCompanion")!))).toMatchObject({ personality: "balanced", roam: false, soundVolume: 25 });
 });
 
 // Settings redesign stage 4: fewer rows, the same stored fields. Movement is not a row at all (2026-11-19).

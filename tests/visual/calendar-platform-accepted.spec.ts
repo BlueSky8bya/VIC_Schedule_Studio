@@ -224,8 +224,9 @@ for (const role of ["owner", "developer"] as const) test(`studio ${role} insight
   await page.goto(`/visual-fixture/studio?role=${role}&y=2026&m=6`); await settlePanelLayout(page);
   const open = page.locator('[data-act="manage-insights"]'); if (!await open.isVisible()) await page.locator('[data-act="panel-toggle"]').click(); await open.click();
   await expect(page.locator(".bcast-daily")).toBeVisible();
-  // 보안·시스템은 2026-11-13 설정 창으로 옮겼다.
-  const labels = role === "owner" ? ["트렌드", "일정", "참여"] : ["트렌드", "일정", "참여", "실시간", "방문"];
+  // 보안·시스템은 2026-11-13 설정 창으로 옮겼다(510bbb02). 실시간·방문은 같은 날 시청자 기록 중단과 함께 철수(ddf00884) —
+  // 관리자와 개발자가 같은 세 탭을 본다.
+  const labels = ["트렌드", "일정", "참여"];
   const tabs = page.getByRole("tablist", { name: "인사이트 영역" }).getByRole("tab"); await expect(tabs).toHaveText(labels);
   const track = page.locator(".insights-track"), panels = track.locator(":scope > .insights-panel"); await expect(panels).toHaveCount(labels.length);
   const contents: { label: string; text: string }[] = [];
@@ -234,13 +235,12 @@ for (const role of ["owner", "developer"] as const) test(`studio ${role} insight
     const panel = panels.nth(i), label = labels[i];
     if (label === "트렌드") await expect(panel.locator(".bcast-daily")).toBeVisible();
     if (label === "일정") await expect(panel).toContainText("다음 방송");
-    if (label === "참여") await expect(panel).toContainText(role === "owner" ? "이번 달 인기 컨텐츠 TOP" : "관심 단계 받는 기준");
-    if (label === "실시간") await expect(panel).toContainText("접속 현황을 불러오지 못했어요");
-    if (label === "방문") await expect(panel).toContainText("시청자");
+    if (label === "참여") await expect(panel).toContainText(role === "owner" ? "이번 달 인기 컨텐츠 TOP" : "인기 왕관 받는 기준"); // 관심 단계 → 이 달 1·2·3위 왕관(2026-11-17, ba841828)
     contents.push({ label, text: (await panel.innerText()).slice(0, 160) });
   }
   await expect(page.getByRole("tab", { name: "하이라이트", exact: true })).toHaveCount(0); await expect(page.locator(".highlight-grid,.highlight-card")).toHaveCount(0); await expect(track).not.toContainText("REMOVED_HIGHLIGHT_CANARY");
-  if (role === "owner") expect(mocked.reads).toContain("getOwnerSecurityAction"); else expect(mocked.excludedPresence.length).toBeGreaterThan(0);
+  // The window is fed by its own synthetic reads, and it no longer asks for what left it: security data or live presence.
+  expect(mocked.reads.length).toBeGreaterThan(0); expect(mocked.reads).not.toContain("getOwnerSecurityAction"); expect(mocked.excludedPresence).toEqual([]);
   await finish(page, info, s.proof, { role, labels, contents, syntheticReadActions: mocked.reads, operatingPresenceBlocked: mocked.excludedPresence, syntheticResponseRetainsHighlightFields: true, highlightsAbsent: true });
 });
 

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { showSettingsTab } from "./helpers/settings-window";
 
 // Owner 2026-11-19: the companion sound card shows the site's own volume ("전체 음량") right above 빅타민 음량.
 // It is the same control and the same stored value as 설정 › 소리 › 음량, so moving either one moves the other.
@@ -19,8 +20,7 @@ async function open(page: Page, dark: boolean, soundOn = true) {
   }, { dark, soundOn });
   await page.goto("/visual-fixture/poster");
   await page.getByRole("button", { name: "설정", exact: true }).click();
-  const tab = page.getByRole("tab", { name: "빅타민", exact: true });
-  if (await tab.isVisible()) await tab.click();
+  await showSettingsTab(page, "빅타민");
   return page.locator("#rhh-tab-companion-panel");
 }
 const setRange = (slider: Locator, value: number) => slider.evaluate((input: HTMLInputElement, value) => {

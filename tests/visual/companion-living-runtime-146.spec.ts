@@ -1,4 +1,5 @@
 import {expect,test,type Page} from "@playwright/test";
+import { evidenceDir } from "./helpers/evidence-dir";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {SETTINGS_EPOCH,SETTINGS_EPOCH_KEY} from "@/lib/ui/motion";
@@ -10,7 +11,7 @@ import {settlePanelLayout} from "./helpers/panel-layout";
 import {keepCompanionStoredMotion,setCompanionRoam} from "./helpers/companion-settings";
 import {guardCompanionQa,startCompanionQaProbe,type DailyProof,type QaObservation} from "./helpers/companion-qa";
 
-const output=resolve(process.env.COMPANION146_OUTPUT??".scratch-pw/companion-146/runtime");
+const output=evidenceDir(process.env.COMPANION146_OUTPUT,"companion-146");
 const proofByPage=new WeakMap<Page,DailyProof>();
 type ProbeWindow=Window&{companionDaily142?:{frames:QaObservation[];stop:()=>void}};
 test.use({viewport:{width:1920,height:1100},serviceWorkers:"block",storageState:{cookies:[],origins:[]}});

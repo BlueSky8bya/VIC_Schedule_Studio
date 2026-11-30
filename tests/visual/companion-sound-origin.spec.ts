@@ -29,11 +29,11 @@ test("pressing the dispenser: the snack comes out and lands as the user's", asyn
   await expect(slot).toBeVisible();
   await slot.click();
   // The companion may make a sound of its own meanwhile (a first-seen pose is a discovery); only this snack's sounds are checked.
-  const snack = async () => (await origins(page)).filter(entry => /^(feed|land):/.test(entry));
-  await expect.poll(snack, { timeout: 15000 }).toEqual(["feed:direct", "land:direct"]);
+  const snack = async () => (await origins(page)).filter(entry => /^(feed|food-land):/.test(entry));
+  await expect.poll(snack, { timeout: 15000 }).toEqual(["feed:direct", "food-land:direct"]);
   // The sounds themselves are the ones that played before this stage, and anything else was not the user's.
-  expect((await sounds(page)).filter(moment => moment === "feed" || moment === "land")).toEqual(["feed", "land"]);
-  for (const entry of (await origins(page)).filter(entry => !/^(feed|land):/.test(entry))) expect(entry).toMatch(/:auto$/);
+  expect((await sounds(page)).filter(moment => moment === "feed" || moment === "food-land")).toEqual(["feed", "food-land"]);
+  for (const entry of (await origins(page)).filter(entry => !/^(feed|food-land):/.test(entry))) expect(entry).toMatch(/:auto$/);
 });
 
 test("calling it home on the cushion is the user's", async ({ page }) => {

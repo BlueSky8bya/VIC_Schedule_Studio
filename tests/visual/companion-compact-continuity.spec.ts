@@ -6,6 +6,7 @@ import { SETTINGS_EPOCH, SETTINGS_EPOCH_KEY } from "@/lib/ui/motion";
 import { DEFAULT_COMPANION_CARE } from "@/lib/ui/viewer-companion/care";
 import { COMPANION_HOME_FLOOR_INSET } from "@/lib/ui/viewer-companion/food";
 import { DEFAULT_COMPANION_PREFERENCES } from "@/lib/ui/viewer-companion/preferences";
+import { fulfillDeveloperReportCountRead } from "./helpers/developer-report-read";
 
 type Surface = "viewer" | "studio" | "preview";
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
@@ -41,6 +42,7 @@ test.beforeEach(async ({ page }) => {
     if (request.method() === "POST" && path === "/visual-fixture/studio" && reads.has(request.headers()["next-action"])) {
       proof.reads++; return route.fulfill({ contentType: "text/x-component", body: `0:{"a":"$@1","f":[],"b":"fixture"}\n1:${JSON.stringify(samplePublicScheduleData)}\n` });
     }
+    if (fulfillDeveloperReportCountRead(route)) return;
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method())) { proof.writes.push(`${request.method()} ${path}`); return route.fulfill({ status: 503, body: "fixture forbids writes" }); }
     if (path === "/api/soop-live") return route.fulfill({ json: { live: false } });
     return route.continue();
@@ -369,7 +371,9 @@ test("a native studio footer build-copy label leaves its open room, launcher and
   // confirmation. A blocked clipboard is a missing native precondition;
   // never replace writeText or set the copied flag to manufacture a result.
   await expect(copy).toHaveText("복사됨 ✓");
-  expect(Math.abs((await copy.boundingBox())!.width - originalWidth), "PRECONDITION: the actual footer label must change its rendered width").toBeGreaterThan(1);
+  // The label is the build's own 7-character commit id in a proportional font, so how far its width is from
+  // "복사됨 ✓" differs per build (c919366: 0.83px). Any real change of the rendered width is the precondition.
+  expect(Math.abs((await copy.boundingBox())!.width - originalWidth), "PRECONDITION: the actual footer label must change its rendered width").toBeGreaterThan(0);
   await expect.poll(async () => {
     const frame = await sample(page, "copied-label-anchor-follow");
     return frame.room && frame.launcher ? Math.abs(frame.room.left - Math.max(12, Math.min(frame.launcher.left, frame.viewport.width - 12 - frame.room.width))) : Infinity;

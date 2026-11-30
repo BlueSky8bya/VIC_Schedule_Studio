@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { evidenceDir } from "./helpers/evidence-dir";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DEFAULT_COMPANION_PREFERENCES, type CompanionPersonality } from "@/lib/ui/viewer-companion/preferences";
@@ -178,7 +179,7 @@ for (const scenario of scenarios) test(`${scenario.id}: real capacity and contin
   } catch (error) { originalError = String(error); throw error; }
   finally {
     frames = await page.evaluate(() => { const probe = (window as DenseWindow).denseItemsProbe; probe?.stop(); return JSON.parse(probe?.read() ?? "[]"); }).catch(() => frames);
-    const directory = resolve(process.env.COMPANION_QA_OUTPUT ?? ".scratch-pw/companion-dense-items"), file = resolve(directory, scenario.id + "-objects.json"); mkdirSync(directory, { recursive: true });
+    const directory = evidenceDir(process.env.COMPANION_QA_OUTPUT, "companion-dense-items"), file = resolve(directory, scenario.id + "-objects.json"); mkdirSync(directory, { recursive: true });
     writeFileSync(file, JSON.stringify({ scenario, notes, frames, originalError, geometryAnchor: "bottom-center, matching the canonical same-object box-delivery observer", limitation: "Synthetic initial saved care only. Actual native controls (keyboard population) and uninterrupted real clock/RNG/physics; original objects/ownership/geometry retained. No exhaustive art or model approval." }, null, 2), { flag: "wx" });
     await info.attach("dense-object-geometry", { path: file, contentType: "application/json" });
     if (proof) await finishCompanionQa(page, info, proof, { id: scenario.id, personality: scenario.personality, seconds: scenario.seconds }, completed, originalError);

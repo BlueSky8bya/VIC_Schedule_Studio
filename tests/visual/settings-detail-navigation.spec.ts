@@ -118,7 +118,9 @@ test(`Navigation retired detail ${surface} ${width}: compact body tags interest 
  for(let i=0;i<8;i++){await page.keyboard.press('Tab');expect(await detail(page).evaluate(e=>e.contains(document.activeElement))).toBe(true);}
  await page.keyboard.press('Escape');await expect(detail(page)).toHaveCount(0);await expect(card).toBeFocused();
  if(surface==='viewer')expect(new URL(page.url()).searchParams.has('event')).toBe(false);else expect(page.url()).toBe(originalUrl);
- await card.click();await expect(detail(page)).toBeVisible();await detail(page).getByRole('button',{name:'닫기',exact:true}).click();await expect(detail(page)).toHaveCount(0);await expect(card).toBeFocused();
+ // Since 2026-10-26 (UI_RULES "Viewer detail reading order") the phone sheet has the swipe grip and the 44px X, both named 닫기; this is the X.
+ const closeX=detail(page).locator('[data-act="close-detail"]');
+ await card.click();await expect(detail(page)).toBeVisible();await expect(closeX).toHaveAccessibleName('닫기');await closeX.click();await expect(detail(page)).toHaveCount(0);await expect(card).toBeFocused();
  await card.click();await expect(detail(page)).toBeVisible();await info.attach('retired-detail',{body:await page.screenshot(),contentType:'image/png'});
  await finish(page,info,proof,{surface,width,retiredControlsAbsent:true,bodyAndTagsRetained:true,tabContained:true,escapeAndXReturn:true,previewAddressUntouched:surface==='preview',bounds,limit:'Synthetic public events; no actual role authentication.'});
 });

@@ -5,13 +5,17 @@ import { SETTINGS_EPOCH, SETTINGS_EPOCH_KEY } from "@/lib/ui/motion";
 import { DEFAULT_COMPANION_PREFERENCES } from "@/lib/ui/viewer-companion/preferences";
 import { samplePublicScheduleData } from "@/lib/schedules/sample-public-data";
 import { getTodayKst, nowKstHm } from "@/lib/calendar/month";
+import { fulfillDeveloperReportCountRead } from "./helpers/developer-report-read";
 
 const posts = new WeakMap<Page, string[]>(), errors = new WeakMap<Page, string[]>();
 const publicReads = new WeakMap<Page, number[]>();
 const artifactDir = resolve(".scratch-pw/mobile-header", `${getTodayKst()}-${nowKstHm().replace(":", "")}-${process.pid}`);
 const artifactPrefix = `${artifactDir}/${process.env.COMPANION_HEADER_ARTIFACT_PREFIX ?? "shared-header"}`;
 const windowOf = (page: Page) => page.getByRole("dialog", { name: "설정", exact: true });
-const gearOf = (page: Page) => page.locator(".agenda-header .viewer-settings-open:visible");
+// Since c30945c4 / 6bd60358 (2026-11-13, UI_RULES "Header settings + theme toggle") the theme toggle wears the gear's
+// skin directly to its right, so the class alone no longer names one control: the gear is the one that opens a dialog.
+const gearOf = (page: Page) => page.locator('.agenda-header .viewer-settings-open[aria-haspopup="dialog"]:visible');
+const themeToggleOf = (page: Page) => page.locator('.agenda-header > .viewer-settings-open:is([data-act="theme-toggle"], [data-act="studio-theme-toggle"])');
 
 test.beforeEach(async ({ page }) => {
   mkdirSync(artifactDir, { recursive: true });
@@ -32,6 +36,8 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ contentType: "text/x-component", body: `0:{"a":"$@1","f":[],"b":"fixture"}\n1:${JSON.stringify(samplePublicScheduleData)}\n` });
     }
     if (request.method() === "POST" && pathname === "/visual-fixture/poster" && heartReads.has(request.headers()["next-action"])) return route.fulfill({ contentType: "text/x-component", body: '0:{"a":"$@1","f":[],"b":"fixture"}\n1:[]\n' });
+    // The developer header's report-inbox badge read is answered locally (helpers/developer-report-read.ts).
+    if (fulfillDeveloperReportCountRead(route)) return;
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) {
       attempted.push(pathname);
       return route.fulfill({ status: 500, body: "" });
@@ -213,8 +219,29 @@ for (const topology of [
       expect(Math.abs(metric.titleCentreX - metric.widthOfPage / 2)).toBeLessThan(.5);
       expect(metric.titleHeight).toBeGreaterThanOrEqual(44); expect(metric.titleNativeHit).toBe(true);
       expect(Math.abs(metric.titleCentreY - metric.y - metric.height / 2)).toBeLessThan(.5);
+      // One toggle on every surface: 44px, 8px right of the gear on the same line, clear of the centred title, and
+      // folded at ≤340px where it would touch the title (public-poster.css; 화면 모드 in the settings window remains).
+      const toggle = themeToggleOf(page), toggleShown = topology.width > 340;
+      await expect(toggle).toHaveCount(1);
+      await expect(toggle).toHaveAttribute("data-act", route.studio ? "studio-theme-toggle" : "theme-toggle");
+      if (toggleShown) {
+        await expect(toggle).toBeVisible();
+        await expect(toggle).toHaveAccessibleName(topology.dark ? "밝은 화면으로" : "어두운 화면으로");
+        const placed = await toggle.evaluate(node => {
+          // The title button's box spans the whole middle column and the toggle sits over its empty left end by
+          // design ("설정 단추와 같은 칸, 바로 오른쪽"); what must stay clear is the title's actual ink.
+          const r = node.getBoundingClientRect(), title = node.closest(".agenda-header")!.querySelector('[data-act="month-title"]')!;
+          const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT), ink: DOMRect[] = [];
+          for (let text = walker.nextNode(); text; text = walker.nextNode()) { const range = document.createRange(); range.selectNodeContents(text); ink.push(...[...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0)); }
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return { x: r.x, y: r.y, width: r.width, height: r.height, inkRects: ink.length, titleGap: Math.min(...ink.map(rect => rect.left)) - r.right, nativeHit: Boolean(hit && (hit === node || node.contains(hit))) };
+        });
+        expect(placed.width).toBe(44); expect(placed.height).toBe(44); expect(placed.nativeHit).toBe(true);
+        expect(Math.abs(placed.x - metric.x - 52)).toBeLessThan(.5); expect(Math.abs(placed.y - metric.y)).toBeLessThan(.5);
+        expect(placed.inkRects).toBeGreaterThan(0); expect(placed.titleGap).toBeGreaterThanOrEqual(0);
+      } else await expect(toggle).toBeHidden();
+      await expect(page.locator(".agenda-header .viewer-settings-open:visible")).toHaveCount(toggleShown ? 2 : 1);
       if (!route.studio) {
-        await expect(page.locator(".agenda-header .viewer-settings-open:visible")).toHaveCount(1);
         expect(metric.month).toBeNull();
       } else {
         await expect(page.locator(".agenda-header .m-settings-slot .viewer-settings-open")).toHaveCount(1);

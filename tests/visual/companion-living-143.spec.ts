@@ -1,4 +1,5 @@
 import { companionTraceMode } from "./helpers/companion-evidence-policy";
+import { evidenceDir } from "./helpers/evidence-dir";
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -19,8 +20,9 @@ import { fulfillDeclaredUiFontSheet, fulfillReadOnlyFont } from "./helpers/reado
 import { samplePublicScheduleData } from "@/lib/schedules/sample-public-data";
 import { COMPANION_TV_SCREEN_CLIP, COMPANION_TV_SCREEN_TRANSFORM } from "@/lib/ui/viewer-companion/home-tv-art";
 import { enableCompanion143Diagnostics, readCompanion143Diagnostics } from "./helpers/companion-qa";
+import { sourceFreezePath } from "./helpers/source-freeze";
 
-const output = process.env.COMPANION143_OUTPUT ?? ".scratch-pw/companion-143/native";
+const output = evidenceDir(process.env.COMPANION143_OUTPUT, "companion-143");
 const fonts = new Set([...readFileSync(resolve("app/fonts.css"), "utf8").matchAll(/url\("(https:\/\/[^"\s]+\.woff2?)"\)/g)].map(match => match[1]));
 type Probe = { frames: unknown[]; overflow: boolean; stop: () => void };
 type ProbeWindow = Window & { living143?: Probe };
@@ -39,8 +41,7 @@ test.beforeEach(async ({ page, context, baseURL }, info) => {
   const proof = { errors: [] as string[], rejected: [] as string[] }; errors.set(page, proof);
   const origin = new URL(baseURL!).origin;
   if(info.title===SOFA_SCROLL_143_TITLE){
-    const bindingPath=process.env.COMPANION156_SOURCE_FREEZE;
-    if(!bindingPath)throw Error("Exact new source-freeze.json is required for resident-sofa certification");
+    const bindingPath=sourceFreezePath(SOFA_SCROLL_156_SOURCES as string[],"Exact new source-freeze.json is required for resident-sofa certification");
     const freeze=JSON.parse(readFileSync(bindingPath,"utf8")) as {contentDigest:string;sourceFiles:{path:string;sha256:string}[]};
     if(!/^[a-f0-9]{64}$/.test(freeze.contentDigest)||sha256(JSON.stringify(freeze.sourceFiles))!==freeze.contentDigest)throw Error("Invalid frozen source digest");
     const sourceFiles=SOFA_SCROLL_156_SOURCES.map((path:string)=>{

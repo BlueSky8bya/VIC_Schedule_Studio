@@ -14,6 +14,7 @@ import { completedDailyIdeas157, type Daily157Prelude } from "./helpers/companio
 import { settlePanelLayout } from "./helpers/panel-layout";
 import { placeCompanionOnMeasuredFloor157 } from "./helpers/companion-numbered-floor-157";
 import { decodeCompanionQaObservationPacket } from "./helpers/companion-observation-log";
+import { sourceFreezePath } from "./helpers/source-freeze";
 
 type ProbeWindow = Window & { companionDaily142?: { frames: QaObservation[]; sessionId: string; readJson: (from?: number) => string; stop: () => void } };
 type Setup = { id: string; personality: CompanionPersonality; surface: "viewer" | "studio" | "preview"; toys: number; food?: boolean; sleep?: boolean; pet?: boolean };
@@ -96,11 +97,11 @@ for (const setup of setups) test(`157 ${setup.id} ${setup.surface} actual situat
   const proof = await guardCompanionQa(page, context, baseURL!);
   // This file replaces storageState, which drops the QA key that lets the stored `roam: false` hold the pet still during setup.
   await keepCompanionStoredMotion(context);
-  const frozenPath = process.env.COMPANION156_SOURCE_FREEZE; if (!frozenPath) throw Error("New frozen source binding is required");
-  const bytes = readFileSync(resolve(frozenPath)), freeze = JSON.parse(bytes.toString()) as { contentDigest: string; sourceFiles: { path: string; sha256: string }[] };
   const paths = ["lib/ui/viewer-companion/personality-scene-catalog.ts", "lib/ui/viewer-companion/personality-director.ts", "lib/ui/viewer-companion/personality-activity.ts", "lib/ui/viewer-companion/safe-room-floor.ts", "tests/visual/companion-daily-ideas-157.spec.ts", "tests/visual/helpers/companion-daily-ideas-157.ts",
     "app/visual-fixture/poster/page.tsx", "components/poster/public-poster.tsx", "components/poster/viewer-companion/viewer-companion.tsx",
     "tests/visual/helpers/companion-numbered-floor-157.ts", "lib/ui/viewer-companion/geometry.ts", "tests/visual/helpers/companion-observation-log.ts"];
+  const frozenPath = sourceFreezePath(paths, "New frozen source binding is required");
+  const bytes = readFileSync(resolve(frozenPath)), freeze = JSON.parse(bytes.toString()) as { contentDigest: string; sourceFiles: { path: string; sha256: string }[] };
   for (const path of paths) expect(freeze.sourceFiles.find(item => item.path === path)?.sha256).toBe(sha(readFileSync(resolve(path))));
   const record = { proof, initial: { toyIds: [], foodIds: [] } as Daily157Prelude, setup, binding: { path: frozenPath, sha256: sha(bytes), contentDigest: freeze.contentDigest } }; records.set(page, record);
   await page.addInitScript(({ epoch, key, defaults, care, setup }) => {

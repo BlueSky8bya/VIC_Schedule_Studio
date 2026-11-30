@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { showSettingsTab } from "./helpers/settings-window";
 
 async function openMotionSettings(page: Page) {
   await page.getByRole("button", { name: "설정", exact: true }).click();
-  const tab = page.getByRole("tab", { name: "움직임", exact: true });
-  if (await tab.isVisible()) await tab.click();
+  await showSettingsTab(page, "움직임");
   return page.getByRole("switch", { name: "최초공개 무대 켜기/끄기", exact: true });
 }
 
@@ -183,7 +183,11 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
     await expect(button).toBeVisible();
     await button.scrollIntoViewIfNeeded();
     const geometry = await button.evaluate(el => {
-      const shell = document.querySelector(".public-calendar-shell")!.getBoundingClientRect();
+      // PC: the control sits in normal flow below the calendar screen. Phone: the screen is exactly one viewport and
+      // only the date list scrolls, so the control is the last row of that list, after the final date (2026-11-30).
+      const list = el.closest(".agenda-flow");
+      const content = list ? [...list.querySelectorAll(".agenda-day")].at(-1)! : document.querySelector(".public-calendar-shell")!;
+      const shell = content.getBoundingClientRect();
       const rect = el.getBoundingClientRect();
       const style = getComputedStyle(el);
       return { top: rect.top, height: rect.height, bottom: shell.bottom, position: style.position, background: style.backgroundColor, inSurface: Boolean(el.closest("[data-export-surface]")) };

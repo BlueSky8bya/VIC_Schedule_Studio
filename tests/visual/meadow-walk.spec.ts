@@ -7,7 +7,10 @@ import {placeCompanionOnExposedBackground,enterCompanionMeadow} from './helpers/
 
 const out=process.env.MEADOW_WALK_OUTPUT??(process.env.COMPANION_QA_OUTPUT?`${process.env.COMPANION_QA_OUTPUT}/meadow-walk`:'.scratch-pw/meadow-walk-proof');
 const fonts=new Set([...readFileSync('app/fonts.css','utf8').matchAll(/url\("(https:\/\/[^"\s]+\.woff2?)"\)/g)].map(m=>m[1]));
-test.use({storageState:{cookies:[],origins:[]},serviceWorkers:'block',video:{mode:'on',size:{width:1920,height:1080}},trace:'retain-on-failure'});
+// 1920 wide, like meadow-session and season-jump-return: below 1680 the viewer's panel folds and its calendar takes the
+// whole width and height, so no 92px resident fits on open background at the floor and the admission precondition
+// (an exposed resident) can never be met there.
+test.use({viewport:{width:1920,height:1100},storageState:{cookies:[],origins:[]},serviceWorkers:'block',video:{mode:'on',size:{width:1920,height:1080}},trace:'retain-on-failure'});
 test.setTimeout(100000);
 test.beforeEach(async({page,context,baseURL},info)=>{
   mkdirSync(out,{recursive:true});
@@ -146,11 +149,8 @@ for(const surface of ['viewer','owner','preview']as const){
     expect(Math.max(...jumps)).toBeLessThan(60);
     await page.screenshot({path:`${out}/${surface}-meadow.png`});
     if(surface==='viewer'){
-      // Use the real preference subscription, without resetting the controller.
-      const update=async(roam:boolean)=>page.evaluate(value=>{const p=JSON.parse(localStorage.getItem('vic.viewerCompanion')!);p.roam=value;localStorage.setItem('vic.viewerCompanion',JSON.stringify(p));window.dispatchEvent(new CustomEvent('vic:viewer-companion',{detail:p}));},roam);
-      await update(false);await expect(pet).toHaveAttribute('data-state','idle');
-      const stopped=Number(await pet.getAttribute('data-x'));await page.waitForTimeout(800);expect(Math.abs(Number(await pet.getAttribute('data-x'))-stopped)).toBeLessThan(1);
-      await update(true);await expect.poll(async()=>Math.abs(Number(await pet.getAttribute('data-x'))-stopped)).toBeGreaterThan(15);
+      // The "stored roam OFF stops the stroll, ON resumes it" steps that stood here are gone with the setting itself:
+      // since a9f6d77e (2026-11-19, movement always free) the companion ignores a stored `roam: false`.
       await page.getByRole('button',{name:'배경 설정',exact:true}).click();
       const z=await page.evaluate(()=>({pet:Number(getComputedStyle(document.querySelector('.vc-meadow-walk')!).zIndex),panel:Number(getComputedStyle(document.querySelector('.showcase-set')!).zIndex)}));
       expect(z.pet).toBeLessThan(z.panel);

@@ -18,6 +18,7 @@ import { curiousTextureCellMatches, type CuriousTextureCellMeasurement } from ".
 import { nativeHomeControlContactBefore, type NativeHomeControlFrame } from "./helpers/companion-home-contact-156";
 import { installCompanionPaintedSource157, type PaintedSource157Proof, type PaintedSource157Window } from "./helpers/companion-painted-source-157";
 import { nextActionProgress157 } from "./helpers/companion-next-action-157";
+import { sourceFreezePath } from "./helpers/source-freeze";
 
 type Surface = "viewer" | "studio" | "preview";
 type Frame = NativeHomeControlFrame & { state: string; play: string; scene: string; serial: string; beat: string; platform: string; pose: number;
@@ -39,8 +40,7 @@ const S03_ADMISSION_MS = 180_000;
 const S03_FUNCTION_MS = 115_000;
 
 test.beforeEach(async ({ page, context, baseURL }) => {
-  const frozen = process.env.COMPANION157_SOURCE_FREEZE ?? process.env.COMPANION156_SOURCE_FREEZE;
-  if (!frozen) throw Error("This new execution must supply its own source-freeze.json");
+  const frozen = sourceFreezePath(sourcePaths, "This new execution must supply its own source-freeze.json");
   const bytes = readFileSync(resolve(frozen)), binding = JSON.parse(bytes.toString()) as { contentDigest: string; sourceFiles: { path: string; sha256: string }[] };
   for (const path of sourcePaths) expect(binding.sourceFiles.find(row => row.path === path)?.sha256).toBe(sha(readFileSync(resolve(path))));
   records.set(page, { proof: await guardCompanionQa(page, context, baseURL!), binding: { path: resolve(frozen), sha256: sha(bytes), contentDigest: binding.contentDigest }, notes: [] });

@@ -93,7 +93,12 @@ async function selectPerformer(page: Page) {
   const group = dialog.getByRole("radiogroup", { name: "빅타민 성격", exact: true }); await group.getByRole("radio", { name: "동글이", exact: true }).click(); await group.getByRole("radio", { name: "재롱둥이", exact: true }).click();
   await dialog.getByRole("button", { name: "닫기", exact: true }).click(); await expect(dialog).toBeHidden(); await page.mouse.move(2, 2);
 }
-async function collectionBeforeLocalBookPreview(page: Page, seed: string) {
+// The companion standing in the room is alive while the book is open: among its idle actions is a stretch drawn at
+// random (brain.ts `add("stretch", ...)`), and the first one ever seen is written to the collection. Both preview
+// cases therefore start from a companion that has already been seen stretching, so that stretch cannot arrive as a
+// new entry in the middle of the "the book preview collects nothing" comparison. Full equality is kept.
+const SEEN_IDLE_STRETCH = "stretch";
+async function collectionBeforeLocalBookPreview(page: Page, seeded: readonly string[]) {
   // R25 records the actual initial world rest. Observe its real decoded body
   // and committed collection BEFORE opening the local, non-collecting preview.
   // Do not seed that discovery, ignore extra IDs or replace full equality.
@@ -108,11 +113,11 @@ async function collectionBeforeLocalBookPreview(page: Page, seed: string) {
     return { behaviors, actualNativeRestPainted: decoded && visible && row === 0 && actor?.dataset.state === "idle",
       world: { decoded, visible, row, pose: Number(actor?.dataset.pose ?? -1), state: actor?.dataset.state ?? "", src: texture?.currentSrc ?? "" } };
   });
-  await expect.poll(inspect, { timeout: 6000, intervals: [50] }).toMatchObject({ behaviors: [seed, "pose:rest"], actualNativeRestPainted: true });
+  await expect.poll(inspect, { timeout: 6000, intervals: [50] }).toMatchObject({ behaviors: [...seeded, "pose:rest"], actualNativeRestPainted: true });
   const baseline = await inspect();
-  expect(baseline.behaviors).toEqual([seed, "pose:rest"]);
+  expect(baseline.behaviors).toEqual([...seeded, "pose:rest"]);
   expect(baseline.actualNativeRestPainted).toBe(true);
-  proofs.get(page)!.notes.push({ collectionBeforeLocalBookPreview: baseline, seededBehavior: seed, restObtainedFromNativeWorld: true, observerWrites: false });
+  proofs.get(page)!.notes.push({ collectionBeforeLocalBookPreview: baseline, seededBehaviors: seeded, restObtainedFromNativeWorld: true, observerWrites: false });
   return baseline.behaviors as string[];
 }
 async function probe(page: Page) {
@@ -183,10 +188,10 @@ for (const [surface, mode, glasses] of [["studio", "full", false], ["viewer", "f
 });
 
 test("149 real book body cheer replay and manual OFF", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("vic.viewerCompanionCollection", JSON.stringify({ version: 1, foods: [], behaviors: ["cheer-rehearsal"], situations: [], gifts: { unlocked: ["round-glasses"], equipped: "round-glasses", pending: null, activeMs: 0, interactionCredit: 0 } })));
+  await page.addInitScript(() => localStorage.setItem("vic.viewerCompanionCollection", JSON.stringify({ version: 1, foods: [], behaviors: ["cheer-rehearsal", "stretch"], situations: [], gifts: { unlocked: ["round-glasses"], equipped: "round-glasses", pending: null, activeMs: 0, interactionCredit: 0 } })));
   // Local preview stays fully animated; normal saved roam OFF and the
   // existing guarded night fixture prevent unrelated entry/summer discoveries.
-  const home = await setup(page, "viewer", "full", false, false, { roam: false, hour: 0 }), beforePreview = await collectionBeforeLocalBookPreview(page, "cheer-rehearsal"); await home.getByRole("button", { name: "빅타민 수첩 열기", exact: true }).click();
+  const home = await setup(page, "viewer", "full", false, false, { roam: false, hour: 0 }), beforePreview = await collectionBeforeLocalBookPreview(page, ["cheer-rehearsal", SEEN_IDLE_STRETCH]); await home.getByRole("button", { name: "빅타민 수첩 열기", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "빅타민 수첩", exact: true }), tabs = dialog.getByRole("tablist", { name: "빅타민 프로필", exact: true });
   await tabs.getByRole("tab", { name: "함께 지내기", exact: true }).click();
   let preview = dialog.getByRole("img", { name: "빅타민 미리보기", exact: true }); await expect(preview).toHaveAttribute("data-preview-ready", ""); await expect(preview.locator(".vc-wearable-front")).toBeVisible();
@@ -216,8 +221,8 @@ test("149 real book body cheer replay and manual OFF", async ({ page }) => {
 test("149 known odd-food book preview only contracts recovers and stops on OFF", async ({ page }) => {
   // An explicit known-entry fixture exercises drawing and shared preview.
   // It is not an actual meal, consume ACK or discovery-causality test.
-  await page.addInitScript(() => localStorage.setItem("vic.viewerCompanionCollection", JSON.stringify({ version: 1, foods: [], behaviors: ["odd-food-reaction"], situations: [], gifts: { unlocked: ["round-glasses"], equipped: "round-glasses", pending: null, activeMs: 0, interactionCredit: 0 } })));
-  const home = await setup(page, "viewer", "full", false, false, { roam: false, hour: 0 }), beforePreview = await collectionBeforeLocalBookPreview(page, "odd-food-reaction"); await home.getByRole("button", { name: "빅타민 수첩 열기", exact: true }).click();
+  await page.addInitScript(() => localStorage.setItem("vic.viewerCompanionCollection", JSON.stringify({ version: 1, foods: [], behaviors: ["stretch", "odd-food-reaction"], situations: [], gifts: { unlocked: ["round-glasses"], equipped: "round-glasses", pending: null, activeMs: 0, interactionCredit: 0 } })));
+  const home = await setup(page, "viewer", "full", false, false, { roam: false, hour: 0 }), beforePreview = await collectionBeforeLocalBookPreview(page, [SEEN_IDLE_STRETCH, "odd-food-reaction"]); await home.getByRole("button", { name: "빅타민 수첩 열기", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "빅타민 수첩", exact: true }), tabs = dialog.getByRole("tablist", { name: "빅타민 프로필", exact: true }); await tabs.getByRole("tab", { name: "옷장", exact: true }).click();
   let preview = dialog.getByRole("img", { name: "빅타민 미리보기", exact: true }); await expect(preview).toHaveAttribute("data-preview-ready", ""); await expect(preview.locator(".vc-wearable-front")).toBeVisible();
   const stream = await preview.evaluateHandle(node => {

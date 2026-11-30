@@ -1,7 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { darkInsightsResponses } from "./fixtures/dark-insights";
+import { showSettingsTab } from "./helpers/settings-window";
 
 // Exercise the shipped theme, not a synthetic set of inline token overrides.
 // API writes and external media are intercepted: local config may use production.
@@ -61,33 +59,12 @@ async function darkSurface(page: Page, selector: string) {
   });
   expect(Math.max(...rgb), `${selector}: ${rgb}`).toBeLessThan(100);
 }
+// The dark switch became the three-way 화면 모드 choice on the 화면 tab (2026-10-06, 2ec45b35).
+function themeChoices(page: Page) {
+  const mode = page.getByRole("radiogroup", { name: "화면 모드 고르기", exact: true });
+  return { light: mode.getByRole("radio", { name: "밝게", exact: true }), dark: mode.getByRole("radio", { name: "어둡게", exact: true }) };
+}
 test.beforeEach(async ({ page }) => { await prepare(page); });
-
-test("visits zero heatmap cells, owner tracks and day calendar stay dark", async ({ page }, info) => {
-  const manifest = JSON.parse(readFileSync(resolve(process.env.VISUAL_TEST_BUILD_DIR ?? ".next", "server/server-reference-manifest.json"), "utf8")).node;
-  await page.route("**/*", async route => {
-    const id = route.request().headers()["next-action"];
-    if (!id) return route.fallback();
-    const name = manifest[id]?.exportedName as keyof typeof darkInsightsResponses;
-    const value = darkInsightsResponses[name] ?? { ok: false, error: "Fixture only" };
-    return route.fulfill({ contentType: "text/x-component", body: `0:{"a":"$@1","f":"","b":"fixture"}\n1:${JSON.stringify(value)}\n` });
-  });
-  await page.setViewportSize({ width: 1840, height: 1000 });
-  await page.goto("/visual-fixture/studio?role=developer");
-  if (!await page.locator("[data-act=manage-insights]").isVisible()) await page.locator("[data-act=panel-toggle]").click();
-  await page.locator("[data-act=manage-insights]").click();
-  await page.locator(".insights-tab").nth(5).click();
-  await page.locator(".vheat").scrollIntoViewIfNeeded();
-  await darkSurface(page, '.vheat-row i[title$="· 0세션"]');
-  await darkSurface(page, ".vcrit");
-  await capture(page, info, "visits-heatmap-zero");
-  await page.locator(".own-track").first().scrollIntoViewIfNeeded();
-  await darkSurface(page, ".own-track");
-  await expect(page.locator(".own-seg").first()).toBeVisible();
-  await capture(page, info, "visits-owner-tracks");
-  await page.locator(".vmini-cell:not(.empty)").first().scrollIntoViewIfNeeded();
-  await capture(page, info, "visits-day-calendar");
-});
 
 test("untagged cards, period ribbons and mobile VOD links use dark surfaces", async ({ page }, info) => {
   // Expired support campaigns are intentionally hidden; inspect the fixture while active.
@@ -115,7 +92,17 @@ test("untagged cards, period ribbons and mobile VOD links use dark surfaces", as
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator(".agenda-link.vod").first().scrollIntoViewIfNeeded();
   await darkSurface(page, ".agenda-link.vod");
-  await darkSurface(page, ".agenda-link.period");
+  // Since 2026-10-26 (33d570d7) a phone shows period and support notices on the board above the agenda, for the
+  // day at the top of the list, instead of as cards inside a day. Bring a day with both kinds to the reading line.
+  const board = page.locator(".agenda-support-board"), flow = page.locator(".agenda-flow");
+  await page.locator('.agenda-day[data-flip-key="2026-06-20"]').evaluate(day => {
+    const list = day.closest(".agenda-flow")!;
+    list.scrollTop += day.getBoundingClientRect().top - list.getBoundingClientRect().top - 12;
+  });
+  await expect(flow).toBeVisible();
+  await expect(board).toHaveAttribute("data-reading-date", "2026-06-20");
+  await expect(board.locator('.asc-row[data-kind="period"]').first()).toBeVisible();
+  for (const selector of [".agenda-support-board .asc-detail", '.agenda-support-board .asc-row[data-kind="period"]', ".agenda-support-board .asc-row:not([data-kind=period])", ".agenda-support-board .asc-link"]) await darkSurface(page, selector);
   await capture(page, info, "mobile-links");
 });
 
@@ -166,8 +153,7 @@ test("dark popularity shows rank crowns and ambient entry has readable ink", asy
   await capture(page, info, "ambient-date-picker");
   await page.locator(".sc-date-select").first().click();
   await capture(page, info, "ambient-year-picker");
-  await page.locator("[data-act=biome-map-fold]").click();
-  await capture(page, info, "ambient-map-expanded");
+  // (The fold-out biome map that was captured next left with the single meadow on 2026-10-23, bf980b81.)
 });
 
 for (const surface of ["developer", "owner", "viewer", "anonymous", "preview"] as const) {
@@ -179,24 +165,27 @@ for (const surface of ["developer", "owner", "viewer", "anonymous", "preview"] a
         : `/visual-fixture/poster?signedIn=${surface === "viewer" ? "1" : "0"}`;
       await page.setViewportSize(mobile ? { width: surface === "anonymous" ? 320 : 390, height: 844 } : { width: 1840, height: 1000 });
       await page.goto(url);
-      const open = () => page.locator(studio ? (mobile ? ".role-help-q" : "[data-act=studio-settings]") : "[data-act=open-settings]").first().click();
+      // One settings gear on every surface and width opens the one shared window; the phone studio's own "?"
+      // popover went on 2026-10-16 (c40586c2). A reload opens the window on its first tab again.
+      const open = async () => {
+        await page.locator(studio ? "[data-act=studio-settings]" : "[data-act=open-settings]").filter({ visible: true }).first().click();
+        await showSettingsTab(page, "화면");
+      };
       await open();
-      if (studio && mobile) {
-        await expect(page.locator(".role-help-q svg")).toBeVisible();
-        await expect(page.locator(".role-help-pop")).toHaveAttribute("aria-label", "설정");
-        await expect(page.locator(".role-help-summary, .role-help-can, .role-help-email")).toHaveCount(0);
-      }
-      const toggle = page.getByRole("switch", { name: "다크 모드 켜기/끄기" });
-      await expect(toggle).toBeVisible();
-      await expect(toggle).toHaveAttribute("aria-checked", "true");
+      await expect(page.getByRole("dialog", { name: "설정", exact: true })).toBeVisible();
+      await expect(page.locator(".role-help-q, .role-help-pop, .role-help-summary, .role-help-can, .role-help-email")).toHaveCount(0);
+      const { light, dark } = themeChoices(page);
+      await expect(dark).toBeVisible();
+      await expect(dark).toHaveAttribute("aria-checked", "true");
       await capture(page, info, "settings-dark");
-      await toggle.click();
+      await light.click();
       await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
       await page.reload();
       await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
       await open();
-      await expect(toggle).toHaveAttribute("aria-checked", "false");
-      await toggle.click();
+      await expect(light).toHaveAttribute("aria-checked", "true");
+      await expect(dark).toHaveAttribute("aria-checked", "false");
+      await dark.click();
       await page.reload();
       await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     });
@@ -239,21 +228,28 @@ test("developer setting toggles real theme, persists and restores light", async 
   await page.setViewportSize({ width: 1840, height: 1000 });
   await page.goto("/visual-fixture/studio?role=developer");
   await page.locator("[data-act=studio-settings]").click();
-  const toggle = page.getByRole("switch", { name: "다크 모드 켜기/끄기" });
-  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await showSettingsTab(page, "화면");
+  const { light, dark } = themeChoices(page);
+  await expect(dark).toHaveAttribute("aria-checked", "true");
   await darkSurface(page, ".modal-card-settings");
   await capture(page, info, "developer-settings");
-  await page.locator(".rhh-select:not(:disabled)").first().click();
+  // The window's drop-down lists live on the developer tab.
+  await showSettingsTab(page, "개발자");
+  await page.locator(".rhh-select:not(:disabled)").filter({ visible: true }).first().click();
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await darkSurface(page, "[role=listbox]");
   await capture(page, info, "settings-dropdown");
   await page.keyboard.press("Escape");
-  // Dropdown Esc may close the parent too; reopen if needed.
-  if (!await toggle.isVisible()) await page.locator("[data-act=studio-settings]").click();
-  await toggle.click();
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await showSettingsTab(page, "화면");
+  await light.click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
   await page.reload();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
   await page.locator("[data-act=studio-settings]").click();
-  await toggle.click();
+  await showSettingsTab(page, "화면");
+  await expect(light).toHaveAttribute("aria-checked", "true");
+  await dark.click();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
@@ -365,7 +361,10 @@ test("utility pages use the shared palette", async ({ page }, info) => {
     ["/visual-fixture/theme?surface=dictionary", ".dict-board", "dictionary"],
     ["/visual-fixture/ambient-art", ".art-board", "art-board"],
     ["/login", ".auth-panel", "login"],
-    ["/visual-fixture/missing", ".system-state-card", "not-found"]
+    // The not-found card a page shows inside the app (app/not-found.tsx). An address with no route at all has been
+    // a standalone document since 2026-10-19 (a0c44ea7): it follows the device's colour scheme, not this setting,
+    // and global-not-found-125.spec.ts covers it.
+    ["/visual-fixture/theme?surface=missing", ".system-state-card", "not-found"]
   ]) {
     await page.goto(route);
     await page.locator(selector).waitFor();
@@ -400,8 +399,9 @@ test("teaser, art detail and narrow settings", async ({ page }, info) => {
   await capture(page, info, "art-detail");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/visual-fixture/studio?role=developer");
-  await page.locator(".role-help-q").click();
-  await page.locator(".role-help-pop").waitFor();
+  await page.locator("[data-act=studio-settings]").filter({ visible: true }).first().click();
+  await showSettingsTab(page, "화면");
+  await darkSurface(page, ".modal-card-settings");
   await capture(page, info, "mobile-settings");
 });
 
@@ -469,7 +469,8 @@ test("art board filters and dictionary editing surfaces", async ({ page }, info)
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/visual-fixture/ambient-art");
   await page.locator(".art-more summary").filter({ hasText: "필터 더" }).click();
-  for (const label of ["납품 상태", "계절", "생성 차수", "지금 화면"]) {
+  // (생성 차수 left the board on 2026-10-27, 9de41a04; 파일럿 is the fourth group in the drawer.)
+  for (const label of ["납품 상태", "계절", "지금 화면", "파일럿"]) {
     const group = page.getByRole("group", { name: label, exact: true });
     await expect(group).toBeVisible();
     for (const button of await group.locator("button").all()) {
@@ -479,8 +480,7 @@ test("art board filters and dictionary editing surfaces", async ({ page }, info)
     if (await group.locator("button").count()) await group.locator("button").first().click();
   }
   await page.locator(".art-more summary").filter({ hasText: "필터 더" }).click();
-  await page.locator("[data-act=art-view-codex]").click();
-  await capture(page, info, "art-codex-view");
+  // (The board's 도감 table view left with the ecological codex on 2026-10-27, 9de41a04.)
   await page.goto("/visual-fixture/theme?surface=dictionary");
   await page.locator("input").last().fill("샘플 의미");
   await capture(page, info, "dictionary-edit");

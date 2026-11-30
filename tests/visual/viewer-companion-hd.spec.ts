@@ -6,6 +6,7 @@ import { SETTINGS_EPOCH, SETTINGS_EPOCH_KEY } from "@/lib/ui/motion";
 import { selectCompanionSprite } from "@/lib/ui/viewer-companion/sprite-quality";
 import { placeCompanionOnCalendarCard } from "./helpers/companion-home";
 import { waitForOverlayEntrance } from "./helpers/companion-overlay";
+import { showSettingsTab } from "./helpers/settings-window";
 
 const pet = (page: Page) => page.locator(".vc-companion");
 const actor = (page: Page) => page.locator(".vc-actor");
@@ -74,7 +75,7 @@ test("OFF requests no sprite; legacy size becomes the single92 default and the s
   await setup(page, false); await expect(pet(page)).toHaveCount(0); expect(images).toEqual([]);
   await page.getByRole("button", { name: "설정", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "설정", exact: true });
-  const tab = dialog.getByRole("tab", { name: "빅타민", exact: true }); if (await tab.isVisible()) await tab.click();
+  await showSettingsTab(dialog, "빅타민");
   await dialog.getByRole("switch", { name: "AI 빅타민 켜기/끄기", exact: true }).click();
   await expect(pet(page)).toBeVisible(); await expect(pet(page)).toHaveAttribute("data-atlas", "hd");
   expect((await point(page)).width).toBeLessThanOrEqual(92); // narrow windows may temporarily scale the display perch

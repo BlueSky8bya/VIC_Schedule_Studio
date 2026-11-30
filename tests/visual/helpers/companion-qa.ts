@@ -6,7 +6,7 @@ import { COMPANION_PLAY_TIMING } from "@/lib/ui/viewer-companion/timing";
 import { samplePublicScheduleData } from "@/lib/schedules/sample-public-data";
 import { companionSpriteMetadata } from "@/lib/ui/viewer-companion/sprite-quality";
 import { inspectTrace, traceSufficiency, traceContextComplete, type QaFrame } from "../../../scripts/companion-qa/trace-checks.mjs";
-import { fulfillReadOnlyFont } from "./readonly-font";
+import { fulfillDeclaredUiFontSheet, fulfillReadOnlyFont } from "./readonly-font";
 import { traceLivingContextComplete } from "../../../scripts/companion-qa/living-criteria.mjs";
 import { completedCuriousDailyIdeas, curiousTextureCellMatches, CURIOUS_COMPLETION_SCOPE, type CuriousCompletionSnapshot } from "./companion-curious-completion-144";
 import { companionSyntheticRead157 } from "./companion-synthetic-reads-157";
@@ -42,6 +42,9 @@ export async function guardCompanionQa(page: Page, context: BrowserContext, base
   const preview = new Set(Object.entries(manifest).filter(([, item]) => item.exportedName === "getPublicPreviewAction").map(([id]) => id));
   // The developer header's report inbox asks for its badge number on mount (02b4295a, 2026-11-13): a read, not a write.
   const unseenReports = new Set(Object.entries(manifest).filter(([, item]) => item.exportedName === "getUnseenReportCountAction").map(([id]) => id));
+  // Since 510bbb02 (2026-11-13) the settings window owns the 보안 and 개발자 panes; each asks for its own data the first
+  // time it is shown (also when Home/End moves the selected tab onto it). These exact names are reads, not writes.
+  const settingsReads = new Map(Object.entries(manifest).filter(([, item]) => ["getOwnerSecurityAction", "getSystemInfoAction", "getPrivacyHistoryAction", "getPerfStatsAction", "listInsightsArchiveYearsAction"].includes(item.exportedName ?? "")).map(([id, item]) => [id, item.exportedName!]));
   page.on("pageerror", error => proof.errors.push(error.message));
   page.on("response", response => {
     const url = new URL(response.url()); if (url.origin !== origin.origin || response.status() !== 200 || !/^\/_next\/static\/chunks\/.+\.js$/.test(url.pathname)) return;
@@ -55,6 +58,7 @@ export async function guardCompanionQa(page: Page, context: BrowserContext, base
   await context.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
     if (request.resourceType() === "font" && url.origin !== origin.origin) return fulfillReadOnlyFont(route, fonts, proof.rejected);
+    if (await fulfillDeclaredUiFontSheet(route)) return;
     if (url.origin !== origin.origin) { proof.rejected.push(`${request.method()} ${url.origin}${url.pathname}`); return route.abort(); }
     if (request.method() === "GET" && !url.search && !url.hash && ["/_vercel/insights/script.js", "/_vercel/speed-insights/script.js"].includes(url.pathname)) {
       // Expected telemetry bootstraps are never fetched or executed. Keep
@@ -69,6 +73,12 @@ export async function guardCompanionQa(page: Page, context: BrowserContext, base
     if (request.method() === "POST" && url.pathname === "/visual-fixture/studio" && unseenReports.has(request.headers()["next-action"])) {
       // Fulfilled locally like the preview read: nothing unseen, never executed on the server.
       return route.fulfill({ contentType: "text/x-component", body: `0:{"a":"$@1","f":[],"b":"fixture"}\n1:0\n` });
+    }
+    const settingsRead = request.method() === "POST" && url.pathname === "/visual-fixture/studio" ? settingsReads.get(request.headers()["next-action"]) : undefined;
+    if (settingsRead) {
+      // Never executed on the server: answered with the action's own declared "not available" branch and recorded.
+      proof.syntheticReads.push(`settings-read-unavailable:${settingsRead}`);
+      return route.fulfill({ contentType: "text/x-component", body: `0:{"a":"$@1","f":[],"b":"fixture"}\n1:${JSON.stringify({ ok: false, error: "fixture" })}\n` });
     }
     if (!["GET", "HEAD"].includes(request.method())) { proof.mutations.push(`${request.method()} ${url.pathname}`); return route.abort(); }
     const synthetic = companionSyntheticRead157(request.method(), url, Date.now());
@@ -89,6 +99,10 @@ export async function guardCompanionQa(page: Page, context: BrowserContext, base
     // on screen. That route is not part of the fixture: the RSC prefetch alone is aborted unexecuted and not counted
     // as an unexpected path; a document navigation to it is still rejected below.
     if (request.method() === "GET" && url.pathname === "/studio/reports" && request.resourceType() === "fetch" && [...url.searchParams.keys()].join() === "_rsc" && !url.hash) return route.abort();
+    // Back links prefetch where they lead since 2026-11-13 (019f92b1): "/" from the not-found card, the replay page and
+    // the legal pages, "/studio" from the developer boards. Neither real page belongs to a fixture, so that RSC
+    // prefetch alone is aborted unexecuted and not counted; a document navigation to either is still rejected below.
+    if (request.method() === "GET" && ["/", "/studio"].includes(url.pathname) && request.resourceType() === "fetch" && [...url.searchParams.keys()].join() === "_rsc" && !url.hash) return route.abort();
     proof.rejected.push(`${request.method()} unapproved-local-path ${url.pathname}`); return route.abort();
   });
   return proof;
@@ -280,7 +294,11 @@ export async function finishCompanionQa(page: Page, info: TestInfo, proof: Daily
   const frames = (await page.evaluate(() => { const probe = (window as ProbeWindow).companionDaily142; probe?.stop(); return probe?.frames ?? []; }).catch(() => [])).map(frame=>({...frame,activity:{...frame.activity!,source:frame.curiousCompletion.source&&curiousTextureCellMatches(frame.pose,frame.curiousCompletion.cell),context:JSON.stringify([frame.items,frame.carried,frame.controls])}}));
   await Promise.allSettled(proof.pending);
   const diagnostics143 = await readCompanion143Diagnostics(page).catch(()=>[]);
-  const analysis = inspectTrace(frames), sufficiency = traceSufficiency(frames, Number(scenario.seconds)), directory = resolve(process.env.COMPANION_QA_OUTPUT ?? ".scratch-pw/companion-daily-manual", "daily"); mkdirSync(directory, { recursive: true });
+  const analysis = inspectTrace(frames), sufficiency = traceSufficiency(frames, Number(scenario.seconds)), 
+    // Evidence is written once and never overwritten ("wx"). A certification run names its own folder; the plain suite
+    // used to share one fixed folder, so the second run of any scenario on a machine failed with EEXIST. It now writes
+    // inside the test's own output folder, which Playwright empties at the start of each run.
+    directory = process.env.COMPANION_QA_OUTPUT ? resolve(process.env.COMPANION_QA_OUTPUT, "daily") : info.outputPath("companion-daily"); mkdirSync(directory, { recursive: true });
   const id = String(scenario.id), file = resolve(directory, `${id}.json`);
   const contextComplete = traceContextComplete(frames) && traceLivingContextComplete(frames);
   const networkClean = proof.errors.length === 0 && proof.rejected.length === 0 && proof.mutations.length === 0;

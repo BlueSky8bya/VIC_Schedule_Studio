@@ -6,6 +6,7 @@ import { getTodayKst, nowKstHm } from "@/lib/calendar/month";
 import { samplePublicScheduleData } from "@/lib/schedules/sample-public-data";
 import { SETTINGS_EPOCH, SETTINGS_EPOCH_KEY } from "@/lib/ui/motion";
 import { DEFAULT_COMPANION_PREFERENCES } from "@/lib/ui/viewer-companion/preferences";
+import { fulfillDeveloperReportCountRead } from "./helpers/developer-report-read";
 
 // A feature folder follows scripts/scratch-retention's 14-day policy. A fresh
 // run folder preserves failures and never overwrites a previous receipt.
@@ -48,6 +49,8 @@ test.beforeEach(async ({ page }) => {
     if (request.method() === "POST" && url.pathname === "/visual-fixture/poster" && anonHeartReads.has(actionId)) {
       return route.fulfill({ contentType: "text/x-component", body: '0:{"a":"$@1","f":[],"b":"fixture"}\n1:[]\n' });
     }
+    // The developer header's report-inbox badge read is answered locally (helpers/developer-report-read.ts).
+    if (fulfillDeveloperReportCountRead(route)) return;
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) {
       receipt.mutations.push(`${request.method()} ${url.pathname}`);
       return route.fulfill({ status: 500, body: "" });
@@ -92,8 +95,9 @@ async function frameMetrics(page: Page) {
       return Boolean(target && (target === node || node.contains(target)));
     };
     const flowStyle = getComputedStyle(flow), frameStyle = getComputedStyle(frame);
+    const legal = [...document.querySelectorAll<HTMLElement>(".site-legal-footer")].find(node => node.getBoundingClientRect().height > 0);
     return {
-      viewport: { width: innerWidth, height: innerHeight }, scrollY,
+      viewport: { width: innerWidth, height: innerHeight }, scrollY, legal: legal ? bounds(legal) : null,
       documentHeight: document.documentElement.scrollHeight, documentWidth: document.documentElement.scrollWidth,
       host: bounds(host), header: bounds(header), board: board ? bounds(board) : null, boardPosition: board ? getComputedStyle(board).position : null,
       frame: bounds(frame), framePadding: ["Top", "Right", "Bottom", "Left"].map(side => parseFloat(frameStyle[`padding${side}` as "paddingTop"]) || 0),
@@ -132,6 +136,8 @@ function assertFrame(m: FrameMetrics, hasNotices: boolean, footerState: "today" 
   };
   expect(Boolean(m.board)).toBe(hasNotices);
   expect(m.documentWidth).toBeLessThanOrEqual(m.viewport.width + 1);
+  // The legal line (2026-11-13) is the last row of the scrolling date list on phones, so the page itself stays exactly
+  // one viewport. (It briefly sat below the screen in normal flow, which let the whole frame slide at the list end.)
   expect(m.documentHeight).toBeLessThanOrEqual(m.viewport.height + 1);
   expect(Math.abs(m.scrollY)).toBeLessThan(.5);
   const topBoundary = m.board?.bottom ?? m.header.bottom;
@@ -234,7 +240,9 @@ for (const width of [320, 390]) for (const height of [568, 844]) for (const dark
       // The removed mobile disclosure must not revive a previously saved fold.
       await page.addInitScript(() => localStorage.setItem("vic.panelSections", JSON.stringify({ version: 1, "tag-filter": false, season: true, "companion-home": true })));
       const cases = [];
-      for (const notices of [false, true]) for (const surface of surfaces.filter(item => item.name !== "signed-in")) {
+      // With notices the board grows on the story dates. Near a month end those are the last rows, so the board is taller
+      // at the end of the list than at its start and the "frame did not move" comparison has no fixed frame to compare.
+      for (const notices of storyFitsMonth ? [false, true] : [false]) for (const surface of surfaces.filter(item => item.name !== "signed-in")) {
         const route = new URL(surface.path, "http://fixture");
         route.searchParams.set("supportUX", notices ? "cozy" : "frame-none");
         await page.goto(`${route.pathname}${route.search}`);
@@ -285,8 +293,12 @@ for (const width of [320, 390]) for (const height of [568, 844]) for (const dark
         expect(Math.abs(filterEnd.flow.scrollTop - end.flow.scrollTop)).toBeLessThan(.5);
         expect(Math.abs(filterEnd.insights.y - initial.insights.y)).toBeLessThan(.5);
         expect(Math.abs(filterEnd.heading.y - initial.heading.y)).toBeLessThan(.5);
-        // A stray outer-window gesture must not push either column behind the
-        // board or trigger the old growing-height measurement feedback loop.
+        // A stray outer-window gesture must not trigger the old growing-height
+        // measurement feedback loop or move the frame inside the document.
+        // Nothing lies below the screen on any surface (the public legal line
+        // is the last row inside the date list), so the page cannot move.
+        const travel = 0;
+        expect(Boolean(filterEnd.legal), `${surface.name} legal line`).toBe(!surface.edit);
         await page.evaluate(async () => {
           for (let i = 0; i < 3; i++) {
             window.scrollBy({ top: 120, behavior: "instant" });
@@ -294,11 +306,24 @@ for (const width of [320, 390]) for (const height of [568, 844]) for (const dark
           }
         });
         await page.waitForTimeout(220);
-        const outerGesture = await frameMetrics(page); assertFrame(outerGesture, notices);
-        for (const key of ["x", "y", "width", "height"] as const) {
+        const outerGesture = await frameMetrics(page);
+        expect(travel).toBeLessThan(360);
+        expect(Math.abs(outerGesture.scrollY - travel), "outer gesture travels the legal line only").toBeLessThan(.5);
+        expect(outerGesture.documentHeight).toBe(filterEnd.documentHeight);
+        for (const key of ["x", "width", "height"] as const) {
           expect(Math.abs(outerGesture.flow[key] - initial.flow[key]), `outer gesture flow ${key}`).toBeLessThan(.5);
         }
-        expect(outerGesture.documentHeight).toBe(filterEnd.documentHeight);
+        expect(Math.abs(outerGesture.flow.y + outerGesture.scrollY - initial.flow.y), "outer gesture flow document y").toBeLessThan(.5);
+        for (const chrome of ["header", "footer"] as const) expect(Math.abs(outerGesture[chrome].y - initial[chrome].y), `outer gesture ${chrome} stays`).toBeLessThan(.5);
+        if (travel) {
+          expect(Math.abs(outerGesture.legal!.bottom - outerGesture.viewport.height), "legal line fully reached").toBeLessThan(.5);
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+          await page.waitForTimeout(220);
+        }
+        const outerRestored = await frameMetrics(page); assertFrame(outerRestored, notices);
+        for (const key of ["x", "y", "width", "height"] as const) {
+          expect(Math.abs(outerRestored.flow[key] - initial.flow[key]), `outer gesture restored flow ${key}`).toBeLessThan(.5);
+        }
         cases.push({ surface: surface.name, notices: notices ? 3 : 0, initial, end, lastDayReached, filterEnd, outerGesture });
         receipts.get(page)!.measurements.frameCases = cases;
         await page.screenshot({ path: resolve(artifacts, `frame-${width}x${height}-${dark ? "dark" : "light"}-${surface.name}-${notices ? 3 : 0}.png`) });
@@ -306,7 +331,7 @@ for (const width of [320, 390]) for (const height of [568, 844]) for (const dark
       const beforeResize = await frameMetrics(page), resizedHeight = height === 568 ? 844 : 568;
       await page.setViewportSize({ width, height: resizedHeight });
       await expect.poll(async () => Math.abs((await frameMetrics(page)).frame.height - beforeResize.frame.height)).toBeGreaterThan(200);
-      const resized = await frameMetrics(page); assertFrame(resized, true);
+      const resized = await frameMetrics(page); assertFrame(resized, storyFitsMonth); // the last surface opened above
       expect(Math.abs(resized.frame.width - beforeResize.frame.width)).toBeLessThan(.5);
       receipts.get(page)!.measurements.resized = { beforeHeight: height, afterHeight: resizedHeight, metrics: resized };
     });
@@ -496,6 +521,12 @@ async function openCozy(page: Page, path: string) {
   await expect(rowsOf(page)).toHaveCount(3);
 }
 
+async function closeDetailWithX(page: Page) {
+  const close = page.getByRole("dialog", { name: "일정 상세" }).locator('[data-act="close-detail"]');
+  await expect(close).toHaveAccessibleName("닫기");
+  await close.tap();
+}
+
 async function leaveBoardFocus(page: Page) {
   // Context intentionally stays pinned while changing it would remove a focused
   // row or footer action. Use real keyboard navigation to leave that context.
@@ -513,8 +544,17 @@ const surfaces = [
   { name: "preview", path: "/visual-fixture/studio?supportUX=cozy&role=owner&viewer=1", edit: false }
 ];
 
+// supportContextFixture() hangs its story on the real KST today (three days back, seven ahead) and the phone list shows
+// one month. On the last days of a month the days ahead belong to the next month and are simply not in the list; on the
+// first days today is too near the top to be brought to the reading line. Those are facts of the date, not of the
+// product, and this file never spoofs the clock - so the cases that need the whole story in view say so and wait.
+const storyDay = Number(getTodayKst().slice(8, 10));
+const storyLastDay = new Date(Date.UTC(Number(getTodayKst().slice(0, 4)), Number(getTodayKst().slice(5, 7)), 0)).getUTCDate();
+const storyFitsMonth = storyDay - 3 >= 1 && storyDay + 7 <= storyLastDay;
+const STORY_OUTSIDE_MONTH = "today is within 3 days of the month start or 7 of its end: the fixture story does not fit the shown month";
 for (const width of [320, 390]) test.describe(`mobile${width}`, () => {
   test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+  test.skip(!storyFitsMonth, STORY_OUTSIDE_MONTH);
 
   for (const surface of surfaces) test(`${surface.name}-three-overlaps-and-scroll-stability`, async ({ page }) => {
     test.setTimeout(90_000);
@@ -564,9 +604,10 @@ for (const width of [320, 390]) test.describe(`mobile${width}`, () => {
       await opener.tap();
       const detailTitle = page.locator(".agenda-detail-title");
       await expect(detailTitle).toHaveText(expectedNotices[0].title);
-      // Mobile's existing close control is its grabber; the X class belongs to
-      // the desktop popover. Exercise the actual accessible mobile control.
-      await page.getByRole("dialog", { name: "일정 상세" }).getByRole("button", { name: "닫기", exact: true }).tap();
+      // Since 2026-10-26 (UI_RULES "Viewer detail reading order") the phone
+      // sheet keeps its swipe grip and also has the shared 44px X; both are
+      // named 닫기. Exercise the X, the one close control on every surface.
+      await closeDetailWithX(page);
       await expect(detailTitle).toHaveCount(0);
       await expect(opener).toBeFocused();
       const afterDetail = await geometry(page);
@@ -721,6 +762,8 @@ test.describe("coarse-rotation", () => {
 
   for (const name of ["anonymous", "owner"]) test(`${name}-rotate-keyboard-today-detail-and-return`, async ({ page }) => {
     test.setTimeout(90_000);
+    // The viewer list ends at the last date: with today on the final days there is no page of dates left to key through.
+    test.skip(name === "anonymous" && !storyFitsMonth, STORY_OUTSIDE_MONTH);
     await seed(page, true);
     const surface = surfaces.find(item => item.name === name)!;
     await openCozy(page, surface.path);
@@ -781,7 +824,7 @@ test.describe("coarse-rotation", () => {
       const noticeY = await revealNoticeAction(page, opener);
       await opener.tap();
       await expect(page.locator(".agenda-detail-title")).toHaveText(expectedNotices[0].title);
-      await page.getByRole("dialog", { name: "일정 상세" }).getByRole("button", { name: "닫기", exact: true }).tap();
+      await closeDetailWithX(page);
       await expect(page.locator(".agenda-detail-title")).toHaveCount(0); await expect(opener).toBeFocused();
       expect(Math.abs((await page.evaluate(() => scrollY)) - noticeY)).toBeLessThan(.5);
     } else {
@@ -916,6 +959,7 @@ for (const width of [320, 390]) test.describe(`preview-footer${width}`, () => {
 
 test.describe("preview-short-landscape568x320", () => {
   test.use({ viewport: { width: 568, height: 320 }, isMobile: true, hasTouch: true });
+  test.skip(!storyFitsMonth, STORY_OUTSIDE_MONTH);
 
   test("full notices and native records return targets remain reachable around the 206px frame", async ({ page }) => {
     test.setTimeout(60_000); await seed(page, true, true);

@@ -20,6 +20,38 @@ type Props = {
 };
 
 /** Shared by public/anonymous/preview/studio. Automatic context never emits activity. */
+/**
+ * Rows enter with a short scale/slide (".cal-reveal"), and getBoundingClientRect() reports the transformed box.
+ * A size taken during that motion is off by a pixel or two and nothing re-measures afterwards: a ResizeObserver
+ * watches layout size, which a transform never changes. So the reading outline stayed beside its row and the
+ * list's tail space made the scroll range one pixel too long until the next real resize (2026-11-30).
+ * Anything that sizes itself from a row measures once now and once more when that row's finite motion has ended.
+ */
+function afterRowMotion(row: Element, measure: () => void) {
+  const running = row.getAnimations().filter(animation => animation.playState !== "finished"
+    && Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)));
+  if (running.length) void Promise.allSettled(running.map(animation => animation.finished)).then(measure);
+}
+
+/**
+ * The motion can also begin after the measurement: a filter change remounts the rows and their entry animation or
+ * FLIP starts in a later effect. So the follower also listens for motion starting in the list (CSS animation and
+ * transition events bubble to it; flipSpring announces itself on window) and measures when that motion has ended.
+ */
+function followRowMotion(flow: HTMLElement, row: Element, measure: () => void) {
+  let alive = true, frame = 0;
+  const settled = () => { if (alive) measure(); };
+  const started = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => afterRowMotion(row, settled)); };
+  afterRowMotion(row, settled);
+  flow.addEventListener("animationstart", started); flow.addEventListener("transitionrun", started);
+  window.addEventListener("vic:layout-motion", started);
+  return () => {
+    alive = false; cancelAnimationFrame(frame);
+    flow.removeEventListener("animationstart", started); flow.removeEventListener("transitionrun", started);
+    window.removeEventListener("vic:layout-motion", started);
+  };
+}
+
 export function AgendaSupportContext({ notices, fallbackDate, children, onDetail, onEdit }: Props) {
   const hostRef = useRef<HTMLDivElement>(null), boardRef = useRef<HTMLElement>(null), markerRef = useRef<HTMLSpanElement>(null);
   const [reading, setReading] = useState<AgendaReadingDate>({ date: fallbackDate });
@@ -68,8 +100,9 @@ export function AgendaSupportContext({ notices, fallbackDate, children, onDetail
       ringReady.current = true;
     };
     update();
+    const unfollow = followRowMotion(flow, row, update);
     const observer = new ResizeObserver(update); observer.observe(row);
-    return () => observer.disconnect();
+    return () => { unfollow(); observer.disconnect(); };
   }, [flowElement, reading.date, children, reduced]);
 
   useEffect(() => {
@@ -167,8 +200,11 @@ export function AgendaSupportContext({ notices, fallbackDate, children, onDetail
     const observer = new ResizeObserver(measureTail); observer.observe(flow);
     flow.querySelectorAll(".agenda-day,.agenda-gap").forEach(row => observer.observe(row));
     measureTail();
+    const lastRow = Array.from(flow.querySelectorAll<HTMLElement>(".agenda-day[data-flip-key],.agenda-gap[data-flip-key]")).at(-1);
+    const unfollowTail = lastRow ? followRowMotion(flow, lastRow, measureTail) : () => {};
     schedule();
     return () => {
+      unfollowTail();
       cancelAnimationFrame(frame); observer.disconnect(); scheduleReadRef.current = () => {};
       flow.removeEventListener("scroll", schedule); window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule); host.removeEventListener("focusout", schedule);

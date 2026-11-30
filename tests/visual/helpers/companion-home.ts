@@ -105,6 +105,14 @@ export async function placeCompanionOnHomeFloor(page: Page) {
   const actor = pet.getByRole("button", { name: "빅타민 · 쓰다듬고 옮기기", exact: true });
   await expect(room).toBeVisible(); await expect(actor).toBeVisible();
   const identity = (await pet.elementHandle())!;
+  // The room rides in with whatever opened it (the preview window, a panel that is unfolding): measured on the way,
+  // its floor was 66px left of where it came to rest and the click put the pet off the floor's edge. Take the
+  // measurements only once the floor's box has been the same for ten painted frames.
+  await room.locator(".vc-home-floor").evaluate(floor => new Promise<void>(resolve => {
+    let last = "", same = 0;
+    const frame = () => { const r = floor.getBoundingClientRect(), now = [r.x, r.y, r.width, r.height].join(); same = now === last ? same + 1 : 0; last = now; if (same >= 10) resolve(); else requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+  }));
   const bed = (await room.locator(".vc-plush-bed").boundingBox())!, floor = (await room.locator(".vc-home-floor").boundingBox())!;
   const point = { x: bed.x + bed.width / 2, y: floor.y + floor.height - COMPANION_HOME_FLOOR_INSET - 8 };
   await actor.focus(); await actor.press("p"); await expect(pet).toHaveAttribute("data-placing", "");

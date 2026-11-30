@@ -6,6 +6,8 @@ import { samplePublicScheduleData } from "@/lib/schedules/sample-public-data";
 import { getTodayKst, nowKstHm } from "@/lib/calendar/month";
 import { SETTINGS_EPOCH, SETTINGS_EPOCH_KEY } from "@/lib/ui/motion";
 import { DEFAULT_COMPANION_PREFERENCES } from "@/lib/ui/viewer-companion/preferences";
+import { expectHeaderControlsUsable, measureHeaderControls } from "./helpers/mobile-header-controls";
+import { fulfillDeveloperReportCountRead } from "./helpers/developer-report-read";
 
 const artifacts = resolve(".scratch-pw/mobile-header-save", `${getTodayKst()}-${nowKstHm().replace(":", "")}-${process.pid}`);
 type Write = { op: string; payload: { id?: string; publicTitle?: string; visibilityScope?: string } };
@@ -13,7 +15,9 @@ type Proof = { writes: Write[]; blocked: string[]; errors: string[]; measurement
 const proofs = new WeakMap<Page, Proof>();
 const feedback = (page: Page) => page.locator(".studio-mobile .mobile-save-feedback");
 const status = (page: Page) => page.locator(".studio-mobile .m-settings-slot [role=status]");
-const gear = (page: Page) => page.locator(".agenda-header .viewer-settings-open:visible");
+// The theme toggle shares the gear's skin since 6bd60358 (2026-11-13, UI_RULES "Header settings + theme toggle");
+// the gear is the one that opens a dialog.
+const gear = (page: Page) => page.locator('.agenda-header .viewer-settings-open[aria-haspopup="dialog"]:visible');
 const editor = (page: Page) => page.locator('.m-edit-sheet[role="dialog"]');
 
 test.beforeEach(async ({ page }) => {
@@ -37,6 +41,8 @@ test.beforeEach(async ({ page }) => {
       }
     }
     if (request.method() === "POST" && url.pathname === "/visual-fixture/studio" && reads.has(request.headers()["next-action"])) return route.fulfill({ contentType: "text/x-component", body: `0:{"a":"$@1","f":[],"b":"fixture"}\n1:${JSON.stringify({ ...samplePublicScheduleData, events: supportContextFixture().events })}\n` });
+    // The developer header's report-inbox badge read is answered locally (helpers/developer-report-read.ts).
+    if (fulfillDeveloperReportCountRead(route)) return;
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method())) {
       proof.blocked.push(`${request.method()} ${url.pathname}`); return route.fulfill({ status: 500, body: "" });
     }
@@ -67,7 +73,7 @@ async function seed(page: Page, dark: boolean) {
 }
 
 async function layout(page: Page) {
-  return page.locator(".studio-mobile").evaluate(root => {
+  const frame = await page.locator(".studio-mobile").evaluate(root => {
     const flow = root.querySelector<HTMLElement>(".agenda-flow")!;
     const boxes = [".agenda-header", ".mobile-calendar-title", ".viewer-settings-open", ".agenda-support-board", ".agenda-flow", ".agenda-rail", ".m-actionrail"].map(selector => {
       const r = root.querySelector(selector)!.getBoundingClientRect(); return { selector, x: r.x, y: r.y, width: r.width, height: r.height };
@@ -75,12 +81,9 @@ async function layout(page: Page) {
     const month = root.querySelector<HTMLElement>('[data-act="month-title"]')!, label = month.querySelector(".mobile-month-label")!, monthBox = month.getBoundingClientRect();
     const range = document.createRange(); range.selectNodeContents(label);
     const labelReadable = [...range.getClientRects()].every(r => r.left >= monthBox.left - .5 && r.right <= monthBox.right + .5 && r.top >= monthBox.top - .5 && r.bottom <= monthBox.bottom + .5);
-    const controls = [...root.querySelectorAll<HTMLElement>(".agenda-header button")].filter(node => node.getBoundingClientRect().width > 0).map(node => {
-      const r = node.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-      return { name: node.getAttribute("aria-label") ?? node.textContent?.trim(), x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom, hit: Boolean(hit && (hit === node || node.contains(hit))) };
-    });
-    return { boxes, scrollY, flowScrollTop: flow.scrollTop, documentHeight: document.documentElement.scrollHeight, labelReadable, controls };
+    return { boxes, scrollY, flowScrollTop: flow.scrollTop, documentHeight: document.documentElement.scrollHeight, labelReadable };
   });
+  return { ...frame, controls: await page.locator(".studio-mobile .agenda-header button").evaluateAll(measureHeaderControls) };
 }
 
 function stable(before: Awaited<ReturnType<typeof layout>>, after: Awaited<ReturnType<typeof layout>>) {
@@ -95,10 +98,7 @@ function stable(before: Awaited<ReturnType<typeof layout>>, after: Awaited<Retur
     } else for (const key of ["x", "y", "width", "height"] as const) expect(Math.abs(box[key] - before.boxes[i][key]), `${box.selector} ${key}`).toBeLessThan(.5);
   }
   expect(after.labelReadable, "full month label stays inside its 44px control").toBe(true);
-  for (const [i, control] of after.controls.entries()) {
-    expect(control.height, control.name).toBeGreaterThanOrEqual(44); expect(control.width, control.name).toBeGreaterThanOrEqual(44); expect(control.hit, control.name).toBe(true);
-    for (const previous of after.controls.slice(0, i)) expect(Math.max(0, Math.min(control.right, previous.right) - Math.max(control.x, previous.x)) * Math.max(0, Math.min(control.bottom, previous.bottom) - Math.max(control.y, previous.y)), `${control.name}/${previous.name} overlap`).toBe(0);
-  }
+  expectHeaderControlsUsable(after.controls);
 }
 
 async function editFirst(page: Page, title: string) {
@@ -174,13 +174,14 @@ for (const view of [
 
 test.describe("read-only-preview-settings", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  test("developer role preview blocks save and public preview exposes only viewer settings", async ({ page }) => {
+  test("developer role preview blocks save and public preview keeps only the real role's staff tabs", async ({ page }) => {
     test.setTimeout(60_000); await seed(page, false);
     await page.goto("/visual-fixture/studio?supportUX=cozy&role=developer");
     const menu = page.locator('.m-actionrail [data-act="preview-dd-trigger"]');
     await menu.tap(); await page.locator('[data-act="role-preview-owner"]').tap();
     await gear(page).tap(); const settings = page.getByRole("dialog", { name: "설정", exact: true });
     await expect(settings.locator('[data-act="settings-tab"][data-act-opt="edit"]')).toHaveCount(0);
+    await expect(settings.locator('[data-act="settings-tab"][data-act-opt="dev"]')).toHaveCount(0);
     await settings.locator(".modal-close").tap(); await expect(gear(page)).toBeFocused();
     await editFirst(page, "합성 헤더 미리보기 차단");
     await expect(page.locator(".copy-toast")).toContainText("미리보기 중엔 변경 불가");
@@ -190,7 +191,11 @@ test.describe("read-only-preview-settings", () => {
     await expect(page.locator(".mobile-save-feedback,[data-act=editor-recover-failed-save]")).toHaveCount(0);
     await gear(page).tap(); await expect(settings).toBeVisible();
     await expect(settings.locator('[data-act="settings-tab"][data-act-opt="edit"]')).toHaveCount(0);
-    await expect(settings.locator('[data-act="settings-tab"][data-act-opt="dev"]')).toHaveCount(0);
+    // Owner 2026-11-13 (3180f85d, studio-shell.tsx staffSettings): the viewer preview's settings keep the tabs of the
+    // real signed-in role (developer: 보안 and 개발자), unlike the studio settings above which follow the previewed role.
+    // The studio's own 편집 tab is still never offered on the viewer screen.
+    await expect(settings.locator('[data-act="settings-tab"][data-act-opt="security"]')).toHaveCount(1);
+    await expect(settings.locator('[data-act="settings-tab"][data-act-opt="dev"]')).toHaveCount(1);
     await settings.locator(".modal-close").tap(); await expect(gear(page)).toBeFocused();
     await expect(page.locator(".agenda-legend-nav").getByRole("button", { name: "편집실로 가기", exact: true })).toBeVisible();
     expect(proofs.get(page)!.writes).toHaveLength(0);

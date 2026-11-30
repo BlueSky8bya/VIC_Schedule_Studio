@@ -87,10 +87,14 @@ test("125 global404 keeps valid dynamic public and unauthorized routes intact", 
   expect(clock.headers()["cache-control"]).toContain("no-store");
   const clockBody = await clock.json();
   expect(Object.keys(clockBody)).toEqual(["serverMs"]); expect(Number.isFinite(clockBody.serverMs)).toBe(true);
-  const denied = await page.request.get(new URL("/api/developer/presence", baseURL).href);
+  // The developer presence route this used left with visit analytics on 2026-11-13 (ddf00884) and is a plain 404
+  // now. The protected GET routes that remain are the scheduled jobs: without their bearer token they answer 401
+  // from their own handler, before any work, and never fall through to the 404 document.
+  const denied = await page.request.get(new URL("/api/cron/health", baseURL).href);
   expect(denied.status()).toBe(401);
-  expect(denied.headers()["cache-control"]).toContain("no-store");
-  expect(denied.headers().vary).toContain("Cookie");
-  expect(await denied.json()).toEqual({ error: "unauthorized" });
-  proofs.get(page)!.checks.push({ publicClock: clock.status(), protectedPresence: denied.status(), actorCookieCount: (await page.context().cookies()).length });
+  expect(denied.headers()["content-type"]).toContain("application/json");
+  expect(await denied.json()).toEqual({ ok: false });
+  const retired = await page.request.get(new URL("/api/developer/presence", baseURL).href);
+  expect(retired.status()).toBe(404);
+  proofs.get(page)!.checks.push({ publicClock: clock.status(), protectedJob: denied.status(), retiredPresence: retired.status(), actorCookieCount: (await page.context().cookies()).length });
 });

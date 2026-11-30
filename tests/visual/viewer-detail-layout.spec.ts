@@ -153,7 +153,10 @@ for (const width of [320, 390, 1440]) for (const surface of ["viewer", "preview"
     await card.click();
     const detail = dialog(page);
     await expect(detail.getByRole("heading", { name: title, exact: true })).toBeVisible();
-    await expect(detail.locator(".adt-badge")).toContainText("최고 인기");
+    // 2026-11-17: 인기 단계 → 이 달 하트 순위 왕관(lib/schedules/heart-tiers.ts). 하트 45개 단독 = 금.
+    await expect(detail.locator(".adt-badge")).toHaveText("이 달 1위");
+    await expect(detail.locator(".adt-badge")).toHaveClass(/\btier-gold\b/);
+    await expect(detail.locator(".adt-badge .adt-crown")).toHaveAttribute("src", "/crowns/gold.svg");
     await expect(detail.locator(".agenda-detail-subs li")).toHaveText(lines);
     await expect(detail.locator(".agenda-detail-tags .agenda-detail-tag")).toHaveCount(2);
     await expect(detail.locator('[data-act="copy-event-link"],[data-act="detail-next-event"],[data-act="detail-previous-event"],.agenda-detail-navigation')).toHaveCount(0);

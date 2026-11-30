@@ -177,8 +177,17 @@ for (const surface of ["viewer", "studio"] as const) test(`${surface} actual fir
 });
 for (const [surface, kind] of [["viewer", "period"], ["studio", "period"], ["studio", "up"]] as const) test(`${surface} ${kind} band catches the first food ray and retains its source on scroll`, async ({ page }) => {
   await setup(page, surface);
-  const band = page.locator(surface === "viewer" ? ".support-bar.sb-period[data-supportid]" : kind === "period" ? "[data-companion-band='public'].sb-period" : "[data-companion-band='public']:not(.sb-period)").first();
-  await expect(band).toBeVisible(); const box = (await band.boundingBox())!;
+  const bands = page.locator(surface === "viewer" ? ".support-bar.sb-period[data-supportid]" : kind === "period" ? "[data-companion-band='public'].sb-period" : "[data-companion-band='public']:not(.sb-period)");
+  await expect(bands.first()).toBeVisible();
+  // Bands stack in one day (the viewer fixture's 19th has three period bands) and the first in the document is not
+  // the top one: a snack let go 8px above a lower band is let go inside the band over it and has nothing to land on.
+  // Take the first band whose top edge has open air, i.e. no other band of any kind within 12px above it.
+  const open = await bands.evaluateAll(nodes => {
+    const every = [...document.querySelectorAll<HTMLElement>(".support-bar[data-supportid],[data-companion-band='public']")].map(node => node.getBoundingClientRect());
+    return nodes.findIndex(node => { const r = node.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !every.some(o => o.bottom > r.top - 12 && o.top < r.top - .5 && o.left < r.right && o.right > r.left); });
+  });
+  expect(open, "the fixture must show a band whose top edge is not under another band").toBeGreaterThanOrEqual(0);
+  const band = bands.nth(open), box = (await band.boundingBox())!;
   expect(box.y).toBeGreaterThan(100); expect(box.y).toBeLessThan(620);
   await drag(page, box.x + box.width / 2, box.y - 8); const before = await snapshot(page);
   expect(before.snacks[0].y).toBeCloseTo(box.y - 3, 1);

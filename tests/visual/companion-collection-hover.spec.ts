@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { evidenceDir } from "./helpers/evidence-dir";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -15,7 +16,7 @@ import { settlePanelLayout } from "./helpers/panel-layout";
 import { waitForOverlayEntrance } from "./helpers/companion-overlay";
 import { fulfillDeclaredUiFontSheet } from "./helpers/readonly-font";
 
-const output = process.env.COMPANION_QA_OUTPUT ?? ".scratch-pw/collection-hover-20261023/native";
+const output = evidenceDir(process.env.COMPANION_QA_OUTPUT, "collection-hover");
 // The fixture origin is the config's baseURL unless a run names another loopback server explicitly.
 const originOverride = process.env.COMPANION_QA_NODE_ORIGIN;
 const buildDir = process.env.VISUAL_TEST_BUILD_DIR ?? ".next";

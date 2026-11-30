@@ -10,6 +10,7 @@ import { chooseCompanionPersonality, openCompanionHome, placeCompanionOnHomeFloo
 import { guardCompanionQa, type DailyProof } from "./helpers/companion-qa";
 import { settlePanelLayout } from "./helpers/panel-layout";
 import { auditSofaWorldTransfer156, type SofaWorldFrame156 } from "./helpers/companion-sofa-world-frame-156";
+import { sourceFreezePath } from "./helpers/source-freeze";
 
 type Probe = { frames: SofaWorldFrame156[]; phase: string; raf: number; actor: HTMLElement; input: HTMLElement };
 type ProbeWindow = Window & { sofaAnchor156?: Probe };
@@ -22,8 +23,7 @@ const sha256 = (value: string | Buffer) => createHash("sha256").update(value).di
 /** Fail closed unless the integrating runner supplies its NEW frozen source.
  * The known failed build's digest cannot silently certify a repaired build. */
 function sourceBinding() {
-  const path = process.env.COMPANION156_SOURCE_FREEZE;
-  if (!path) throw Error("Set COMPANION156_SOURCE_FREEZE to this execution's new source-freeze.json");
+  const path = sourceFreezePath(sourcePaths, "Set COMPANION156_SOURCE_FREEZE to this execution's new source-freeze.json");
   const raw = readFileSync(resolve(path)), value = JSON.parse(raw.toString()) as { head: string; contentDigest: string; sourceFiles: { path: string; sha256: string }[] };
   if (!/^[a-f0-9]{64}$/.test(value.contentDigest) || !Array.isArray(value.sourceFiles)) throw Error("Invalid source freeze binding");
   const sources = sourcePaths.map(path => {

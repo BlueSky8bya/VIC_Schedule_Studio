@@ -110,21 +110,26 @@ for (const config of [{ width: 1440, dark: false, role: 'owner' }, { width: 1920
   const content = page.getByRole('textbox', { name: '내용', exact: true }).filter({ visible: true }); await content.fill('공개 시각 합성 검증\n입력은 운영에 저장하지 않음');
   await page.locator('[data-act="fold-head"]').click(); await page.locator('.opt-chip.teaser').click(); const trigger = page.locator('[data-act="dtp-trigger"]'); await trigger.click();
   const picker = page.getByRole('dialog', { name: '공개 시각 선택', exact: true }), hour = page.getByRole('spinbutton', { name: '공개 시 (24시간)', exact: true }), minute = page.getByRole('spinbutton', { name: '공개 분', exact: true });
-  await expect(hour).toHaveValue('21'); await hour.fill('21'); await hour.press('Enter'); await expect(trigger).toContainText('오후 9:00'); await hour.fill('23'); await hour.press('Enter'); await minute.fill('37'); await minute.press('Enter');
+  // Owner 2026-10-30 (adopted 2411, b5cfff8d): date, time, 지금 and clear apply only on 확인; Escape, X, outside and
+  // back cancel what is pending. Until then the editor's button keeps what it showed: here, nothing chosen yet.
+  await expect(hour).toHaveValue('21'); await hour.fill('21'); await hour.press('Enter'); await expect(trigger).toHaveText('공개 시각 선택'); await hour.fill('23'); await hour.press('Enter'); await minute.fill('37'); await minute.press('Enter');
   await expect(page.locator('.dtp-wheel').last().locator('.on')).toHaveText('37'); await expect(content).toBeVisible(); await expect(picker).toBeVisible();
   await minute.fill('99'); await expect(minute).toHaveAttribute('aria-invalid', 'true'); await minute.press('Enter'); await expect(minute).toHaveValue('37');
   await minute.fill(''); await minute.press('Tab'); await expect(minute).toHaveValue('37');
-  await minute.fill('38'); await minute.press('Tab'); await expect(page.locator('.dtp-wheel').last().locator('.on')).toHaveText('38'); await expect(trigger).toContainText(':38');
+  await minute.fill('38'); await minute.press('Tab'); await expect(page.locator('.dtp-wheel').last().locator('.on')).toHaveText('38'); await expect(trigger).toHaveText('공개 시각 선택');
   await minute.fill('37'); await minute.press('Enter');
   await minute.focus(); await minute.press('End'); await expect(minute).toHaveValue('59'); await minute.press('ArrowUp'); await expect(minute).toHaveValue('59');
   await hour.focus(); await hour.press('ArrowUp'); await expect(hour).toHaveValue('23'); await hour.press('Home'); await expect(hour).toHaveValue('00'); await hour.press('End');
   const title = page.locator('.dtp-title');
   for (let count = 0; count < 12 && await title.innerText() !== '2026년 12월'; count++) await picker.getByRole('button', { name: '다음 달', exact: true }).click();
   await expect(title).toHaveText('2026년 12월'); await picker.locator('button.dtp-cell').filter({ hasText: /^31$/ }).click();
-  await minute.fill('11'); await minute.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true, keyCode: 229, bubbles: true }); await expect(page.locator('.dtp-wheel').last().locator('.on')).toHaveText('59');
+  // A complete two-digit entry applies by itself since 2026-10-27 (c4414f8a); the composing guard is seen on a half-typed one.
+  await minute.fill('1'); await minute.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true, keyCode: 229, bubbles: true }); await expect(page.locator('.dtp-wheel').last().locator('.on')).toHaveText('59');
   await minute.dispatchEvent('keydown', { key: 'Escape', code: 'Escape', isComposing: true, keyCode: 229, bubbles: true }); await expect(picker).toBeVisible(); await expect(content).toBeVisible();
   await minute.fill('59'); await minute.press('Control+Enter'); await expect(picker).toBeVisible(); await expect(content).toBeVisible();
   await info.attach('numeric-desktop', { body: await page.screenshot(), contentType: 'image/png' });
+  await picker.getByRole('button', { name: '확인', exact: true }).click(); await expect(picker).toHaveCount(0); await expect(trigger).toContainText('2026.12.31'); await expect(trigger).toContainText('11:59');
+  await trigger.click(); await expect(hour).toHaveValue('23'); await expect(minute).toHaveValue('59');
   await minute.fill('12'); await minute.press('Escape'); await expect(picker).toHaveCount(0); await expect(trigger).toBeFocused(); await expect(trigger).toContainText('2026.12.31'); await expect(trigger).toContainText('11:59'); await expect(content).toBeVisible();
   await trigger.click(); await picker.getByRole('button', { name: '다음 달', exact: true }).click(); await picker.locator('button.dtp-cell').filter({ hasText: /^1$/ }).click(); await hour.fill('0'); await hour.press('Enter'); await minute.fill('0'); await minute.press('Enter');
   await picker.getByRole('button', { name: '확인', exact: true }).click(); await expect(trigger).toContainText('2027.01.01'); await expect(trigger).toContainText('오전 12:00');

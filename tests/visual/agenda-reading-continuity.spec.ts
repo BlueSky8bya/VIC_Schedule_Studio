@@ -6,6 +6,7 @@ import { samplePublicScheduleData } from "@/lib/schedules/sample-public-data";
 import { getTodayKst, nowKstHm } from "@/lib/calendar/month";
 import { SETTINGS_EPOCH, SETTINGS_EPOCH_KEY } from "@/lib/ui/motion";
 import { DEFAULT_COMPANION_PREFERENCES } from "@/lib/ui/viewer-companion/preferences";
+import { fulfillDeveloperReportCountRead } from "./helpers/developer-report-read";
 
 const artifacts = resolve(".scratch-pw/mobile-agenda-continuity", `${getTodayKst()}-${nowKstHm().replace(":", "")}-${process.pid}-${Date.now()}`);
 type Proof = { mutations: string[]; errors: string[]; syntheticReads: string[]; measurements: Record<string, unknown> };
@@ -40,6 +41,8 @@ test.beforeEach(async ({ page, baseURL }) => {
       proof.syntheticReads.push(action);
       return route.fulfill({ contentType: "text/x-component", body: '0:{"a":"$@1","f":[],"b":"fixture"}\n1:[]\n' });
     }
+    // The developer header's report-inbox badge read is answered locally (helpers/developer-report-read.ts).
+    if (fulfillDeveloperReportCountRead(route)) { proof.syntheticReads.push("getUnseenReportCountAction"); return; }
     if (mutation) {
       proof.mutations.push(`${request.method()} ${url.pathname}`);
       return route.fulfill({ status: 500, body: "Continuity QA blocks all writes" });
@@ -127,6 +130,7 @@ async function measure(page: Page, anchor?: { date: string; offset?: number; end
       link: { href: link?.href, focused: Boolean(link && document.activeElement === link), target: link?.target, rel: link?.rel },
       followText: board?.querySelector(".asc-follow")?.textContent, scrollY, scrollTop: flow.scrollTop, scrollHeight: flow.scrollHeight,
       tail: getComputedStyle(flow).getPropertyValue("--asc-tail-space"), tailContentHeight: getComputedStyle(flow, "::after").height, paddingBottom: getComputedStyle(flow).paddingBottom,
+      legal: (() => { const line = document.querySelector<HTMLElement>(".site-legal-footer"); return line && line.offsetHeight ? bounds(line) : null; })(),
       documentHeight: document.documentElement.scrollHeight, reduced: document.documentElement.getAttribute("data-reduce-motion") };
   }, anchor);
 }
@@ -151,6 +155,8 @@ function compact(m: Metrics) {
 }
 
 function noDocumentOverflow(m: Metrics) {
+  // The legal line (2026-11-13) is the last row of the scrolling date list on phones, so the page itself stays exactly
+  // one viewport. (It briefly sat below the screen in normal flow, which let the whole frame slide at the list end.)
   expect(m.documentHeight).toBeLessThanOrEqual(m.viewport.height + 1); expect(Math.abs(m.scrollY)).toBeLessThan(.5);
   expect(Math.abs(m.flow.y - (m.board?.bottom ?? m.header.bottom) - 8), "Reading frame keeps the upper8px padding").toBeLessThan(.5);
   expect(Math.abs(m.footer.y - m.flow.bottom - 8), "Reading frame fills available space up to the lower8px padding").toBeLessThan(.5);
@@ -266,7 +272,8 @@ test.describe("shared-role-samples", () => {
     expect(new Set(frames.map(frame => Math.round(frame.ring.height * 10))).size).toBeGreaterThan(2);
     ringIsOnRow(await measure(page));
     // Change the real app preference; do not rely on ordering two init scripts.
-    await page.locator(".agenda-header .viewer-settings-open:visible").tap();
+    // The theme toggle shares the settings button's skin since c30945c4 (2026-11-13); the gear is the one named 설정.
+    await page.locator(".agenda-header").getByRole("button", { name: "설정", exact: true }).tap();
     const settings = page.getByRole("dialog", { name: "설정", exact: true });
     await settings.getByRole("tab", { name: "움직임", exact: true }).tap();
     await settings.locator('[data-act="생동감 있는 동작 켜기/끄기"]').tap();

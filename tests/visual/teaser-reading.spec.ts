@@ -97,6 +97,9 @@ test("the panel yields before the preparation badge occupies its measured slot",
   await expect(panel).toHaveAttribute("inert");
   await expect.poll(() => panel.evaluate(el => Number(getComputedStyle(el).opacity))).toBeLessThan(.01);
   await expect.poll(() => badge.evaluate(el => el.getBoundingClientRect().bottom)).toBeGreaterThan(1160);
+  // The badge slides into the slot. Measure where it comes to rest, not a frame of the way there
+  // (bottom passes 1160 about 30px before the end): wait until its box is the same for ten painted frames.
+  await badge.evaluate(el => new Promise<void>(resolve => { let last = NaN, same = 0; const frame = () => { const top = el.getBoundingClientRect().top; same = top === last ? same + 1 : 0; last = top; if (same >= 10) resolve(); else requestAnimationFrame(frame); }; requestAnimationFrame(frame); }));
   const geometry = await panel.evaluate(el => {
     const style = getComputedStyle(el), zoom = parseFloat(style.getPropertyValue("zoom")) || 1;
     const desired = innerHeight - (parseFloat(style.bottom) + (el as HTMLElement).offsetHeight / 2) * zoom;

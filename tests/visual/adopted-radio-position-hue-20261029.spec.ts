@@ -20,7 +20,10 @@ async function openRadio(page:Page){
   // stage 3: no sub-tabs; the radio card sits on the one "설정" page, under the sound card.
   return d.locator('.rhh-companion-radio:visible');
 }
-const reasons=[['master-off','전체 소리가 꺼져 있어요'],['master-zero','전체 음량이 0이에요'],['pet-off','빅타민이 꺼져 있어요'],['pet-sound-off','빅타민 소리가 꺼져 있어요'],['pet-zero','빅타민 음량이 0이에요'],['radio-off','라디오가 꺼져 있어요'],['radio-zero','라디오 음량이 0이에요'],['empty','선택한 곡이 없어요.']] as const;
+// Since 2026-11-19 (9b60662f, settings redesign stage 2-ra) the companion's own sound level is not a reason a
+// press on the radio is blocked: with its sound off or at 0 the radio stays ready and the play button works.
+const READY='재생 대기';
+const reasons=[['master-off','전체 소리가 꺼져 있어요'],['master-zero','전체 음량이 0이에요'],['pet-off','빅타민이 꺼져 있어요'],['pet-sound-off',READY],['pet-zero',READY],['radio-off','라디오가 꺼져 있어요'],['radio-zero','라디오 음량이 0이에요'],['empty','선택한 곡이 없어요.']] as const;
 for(const [index,[kind,message]] of reasons.entries())test(`Adopted radio reason ${kind}`,async({page,context,baseURL},info)=>{
   const width=index%2?1920:1440,proof=await setup(page,context,baseURL!,width),surface=index===4?'preview':index%2?'owner':'viewer';
   await page.addInitScript(({kind,ids})=>{
@@ -29,12 +32,12 @@ for(const [index,[kind,message]] of reasons.entries())test(`Adopted radio reason
     localStorage.setItem('vic.companionRadio.v1',JSON.stringify({enabled:kind!=='radio-off',volume:kind==='radio-zero'?0:35,react:false,excludedIds:kind==='empty'?ids:[]}));
   },{kind,ids:COMPANION_RADIO_TRACKS.map(t=>t.id)});
   await page.goto(surface==='viewer'?'/visual-fixture/poster?y=2026&m=6':`/visual-fixture/studio?role=owner&viewer=${surface==='preview'?1:0}&y=2026&m=6`);await settlePanelLayout(page);
-  const radio=await openRadio(page),status=radio.locator('.rhh-radio-now > p'),play=radio.locator('[data-act="companion-radio-play"]').first();await expect(status).toHaveText(message);await expect(play).toBeDisabled();
+  const radio=await openRadio(page),status=radio.locator('.rhh-radio-now > p'),play=radio.locator('[data-act="companion-radio-play"]').first();await expect(status).toHaveText(message);if(message===READY)await expect(play).toBeEnabled();else await expect(play).toBeDisabled();
   await info.attach('radio-status',{body:await radio.screenshot(),contentType:'image/png'});
   if(kind==='master-off'){
     const d=page.getByRole('dialog',{name:'설정',exact:true});await d.locator('[data-tab="sound"]:visible').click();await d.getByRole('switch',{name:'효과음 켜기/끄기',exact:true}).click();await d.locator('[data-tab="companion"]:visible').click();await expect(status).toHaveText('재생 대기');await expect(play).toBeEnabled();
   }
-  await finish(page,info,proof,{kind,surface,width,message,disabled:true,recoveredWithoutAutoplay:kind==='master-off',mediaPlayNotInvoked:true});
+  await finish(page,info,proof,{kind,surface,width,message,disabled:message!==READY,recoveredWithoutAutoplay:kind==='master-off',mediaPlayNotInvoked:true});
 });
 
 for(const s of [{role:'owner',width:1440},{role:'developer',width:1920},{role:'developer',width:2400}] as const)test(`Adopted hue keyboard ${s.role} ${s.width}`,async({page,context,baseURL},info)=>{

@@ -7,6 +7,7 @@ import { COMPANION_HOME_FLOOR_INSET } from "@/lib/ui/viewer-companion/food";
 import { companionSpriteMetadata as registration } from "@/lib/ui/viewer-companion/sprite-quality";
 import { openCompanionHome, placeCompanionOnHomeFloor } from "./helpers/companion-home";
 import { keepCompanionStoredMotion } from "./helpers/companion-settings";
+import { fulfillDeveloperReportCountRead } from "./helpers/developer-report-read";
 
 const output = resolve(process.env.COMPANION_CARE_131_OUTPUT ?? ".scratch-pw/companion-131/care");
 const fonts = new Set([...readFileSync(resolve("app/fonts.css"), "utf8").matchAll(/url\("(https:\/\/[^"\s]+\.woff2?)"\)/g)].map(match => match[1]));
@@ -36,6 +37,7 @@ test.beforeEach(async ({ page }, info) => {
       if (request.method() === "GET" && request.resourceType() === "font" && fonts.has(url.href)) return route.continue();
       proof.foreign.push(`${request.method()} ${url.origin}${url.pathname}`); return route.abort();
     }
+    if (fulfillDeveloperReportCountRead(route)) return;
     if (!["GET", "HEAD"].includes(request.method())) { proof.writes.push(`${request.method()} ${url.pathname}`); return route.fulfill({ status: 503, body: "Fixture forbids writes" }); }
     if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 404, body: "Fixture has no live/private API" });
     return route.continue();

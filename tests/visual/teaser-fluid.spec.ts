@@ -142,8 +142,8 @@ test("OFF and reduced motion release every calendar interaction gate during prep
   const other = await context.newPage();
   await other.goto("/visual-fixture/poster");
   await other.getByRole("button", { name: "설정", exact: true }).click();
-  const motion = other.getByRole("tab", { name: "움직임", exact: true });
-  if (await motion.isVisible()) await motion.click();
+  // The settings window is a late-loaded part: wait for it instead of reading isVisible() once before it has mounted.
+  await other.getByRole("dialog", { name: "설정", exact: true }).getByRole("tab", { name: "움직임", exact: true }).click();
   await other.getByRole("switch", { name: "최초공개 무대 켜기/끄기", exact: true }).click();
   await expect(page.locator(".pm-stage")).toHaveCount(0);
   await expect(page.locator('[data-eventid="evt-001"]')).not.toHaveAttribute("inert");

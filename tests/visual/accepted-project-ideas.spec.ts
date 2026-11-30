@@ -1,6 +1,7 @@
 import { test, expect, type Page, type BrowserContext, type TestInfo } from '@playwright/test';
 import { guardCompanionQa } from './helpers/companion-qa';
 import { settlePanelLayout } from './helpers/panel-layout';
+import { showSettingsTab } from './helpers/settings-window';
 import { companionTraceMode } from './helpers/companion-evidence-policy';
 
 test.use({ serviceWorkers: 'block', video: 'on', trace: companionTraceMode() });
@@ -69,7 +70,7 @@ for(const surface of ['viewer','studio','preview'] as const) test(`Accepted sett
   await page.goto(surface==='studio'?'/visual-fixture/studio?role=owner&y=2026&m=6':surface==='viewer'?'/visual-fixture/poster?monthLink=1':'/visual-fixture/poster'); await settlePanelLayout(page);
   const settings=page.getByRole('button',{name:'설정',exact:true}).first(), box=await settings.isVisible()?await settings.boundingBox():null, expand=page.getByRole('button',{name:'패널 펼치기',exact:true});
   if((!box||box.x+box.width<=0||box.x>=1440)&&await expand.isVisible()){await expand.click();await settlePanelLayout(page);} await settings.click();
-  await page.evaluate(()=>document.fonts.ready); await page.waitForLoadState('networkidle'); const tab=page.getByRole('tab',{name:'화면',exact:true}); if(await tab.isVisible())await tab.click();
+  await page.evaluate(()=>document.fonts.ready); await page.waitForLoadState('networkidle'); await showSettingsTab(page,'화면');
   const group=page.getByRole('radiogroup',{name:'화면 모드 고르기',exact:true}), light=group.getByRole('radio',{name:'밝게',exact:true}), dark=group.getByRole('radio',{name:'어둡게',exact:true}), auto=group.getByRole('radio',{name:'자동',exact:true});
   await light.click(); await light.focus();
   for(const [key,choice] of [['ArrowRight',dark],['ArrowDown',auto],['ArrowRight',light],['ArrowLeft',auto],['ArrowUp',dark],['Home',light],['End',auto]] as const){await page.keyboard.press(key);await expect(choice).toBeFocused();await expect(choice).toHaveAttribute('aria-checked','true');}

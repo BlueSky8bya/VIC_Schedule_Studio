@@ -2105,8 +2105,27 @@ html[data-theme="dark"] .mn-inner {
   color: var(--ink);
   text-decoration: underline;
 }
+/* 폰 목록에서는 날짜 목록(.agenda-flow)의 마지막 줄이다 — 목록 밖에 두면 문서가 화면보다 길어져 목록 끝에서 화면 전체가 밀린다.
+   아래 고정 버튼을 피하는 여백은 목록의 꼬리 여백(--asc-tail-space)이 이미 준다. */
 .poster-agenda .site-legal-footer {
-  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  row-gap: 4px;
+  padding: 12px 0;
+  font-size: var(--text-caption, 12px);
+}
+/* 목록 칸은 좁다(태그 줄 옆 190~260px) — 낱말 가운데서 끊지 않고, 모자라면 항목 단위로 다음 줄에. */
+.poster-agenda .site-legal-links {
+  grid-column: 1;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 8px;
+  white-space: nowrap;
+}
+.poster-agenda .site-legal-end {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: center;
 }
 
 /* 없는 페이지·검색 결과 없음 — 토리님 손그림(components/shared/tori-doodle.tsx) */

@@ -9,6 +9,7 @@ import { samplePublicScheduleData } from "@/lib/schedules/sample-public-data";
 import { openCompanionHome } from "./helpers/companion-home";
 import { settlePanelLayout } from "./helpers/panel-layout";
 import { fulfillReadOnlyFont } from "./helpers/readonly-font";
+import { keepCompanionStoredMotion } from "./helpers/companion-settings";
 
 const out = process.env.COMPANION147_OUTPUT ?? ".scratch-pw/companion-147/items-scroll";
 const fonts = new Set([...readFileSync(resolve("app/fonts.css"), "utf8").matchAll(/url\("(https:\/\/[^"\s]+\.woff2?)"\)/g)].map(match => match[1]));
@@ -24,6 +25,9 @@ const summary = (frames: Frame[]) => {
 test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: "block", trace: companionTraceMode(), video: { mode: "on", size: { width: 1920, height: 1100 } } });
 test.setTimeout(75000);
 test.beforeEach(async ({ page, context, baseURL }) => {
+  // storageState is replaced above, so the config's stored-motion key is gone: without it the seeded `roam: false`
+  // no longer holds the companion still (movement stopped being a setting on 2026-11-19).
+  await keepCompanionStoredMotion(page);
   const proof = { errors: [] as string[], unexpected: [] as string[], notes: [] as unknown[] }; proofs.set(page, proof);
   page.on("pageerror", error => proof.errors.push(error.message));
   const origin = new URL(baseURL!).origin;

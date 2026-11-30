@@ -37,12 +37,17 @@ async function openStudio(page: Page) {
   await page.locator("[data-act='calendar-cell']").first().waitFor();
 }
 
+// 편집창은 더블클릭·Enter에서만 열린다(2026-09-19 소유자 결정 — 한 번 누르기는 고르기만). 그래서 아래에서
+// 칸·카드는 dblclick으로 연다. 제목 칸은 편집창의 것을 정확히 집는다: 화면에는 숨은 '사이트 제보' 입력칸도
+// 있어서(2026-11-13) "첫 번째 글상자"는 더 이상 편집창이 아니다.
+const titleInput = (page: Page) => page.locator("[data-act='title-input']:visible");
+
 test("새 일정: 저장하면 save 명령 하나가 나가고 '저장됨'이 뜬다", async ({ page }) => {
   const { reqs } = await interceptWrites(page);
   await openStudio(page);
 
-  await page.locator("[data-act='calendar-cell']").nth(10).click();
-  await page.locator("[role='textbox'], textarea, input[type='text']").first().fill("검증용 일정");
+  await page.locator("[data-act='calendar-cell']").nth(10).dblclick();
+  await titleInput(page).fill("검증용 일정");
   await page.keyboard.press("Control+Enter"); // 저장 탭은 평소 링 밑에 숨어 중심이 안 눌린다 — 같은 onSubmit인 Ctrl+Enter로
 
   await expect.poll(() => reqs.length, { timeout: 5000 }).toBeGreaterThan(0);
@@ -59,15 +64,15 @@ test("저장이 실패하면 '저장 실패'로 정직하게 말하고 앱은 �
   const { reqs } = await interceptWrites(page, { ok: false });
   await openStudio(page);
 
-  await page.locator("[data-act='calendar-cell']").nth(12).click();
-  await page.locator("[role='textbox'], textarea, input[type='text']").first().fill("실패할 일정");
+  await page.locator("[data-act='calendar-cell']").nth(12).dblclick();
+  await titleInput(page).fill("실패할 일정");
   await page.keyboard.press("Control+Enter"); // 저장 탭은 평소 링 밑에 숨어 중심이 안 눌린다 — 같은 onSubmit인 Ctrl+Enter로
 
   await expect.poll(() => reqs.length, { timeout: 5000 }).toBeGreaterThan(0);
   await expect(page.getByText("저장 실패").first()).toBeVisible();
   // 실패 후에도 화면이 살아 있어야 한다(다른 날짜를 계속 고를 수 있다).
-  await page.locator("[data-act='calendar-cell']").nth(15).click();
-  await expect(page.locator("[role='textbox'], textarea, input[type='text']").first()).toBeVisible();
+  await page.locator("[data-act='calendar-cell']").nth(15).dblclick();
+  await expect(titleInput(page)).toBeVisible();
 });
 
 test("쓰기는 직렬로 나간다 — 앞 요청이 끝나기 전에 다음이 시작되지 않는다", async ({ page }) => {
@@ -87,13 +92,13 @@ test("쓰기는 직렬로 나간다 — 앞 요청이 끝나기 전에 다음이
 
   // 같은 카드에서 연달아 두 번 저장한다(제목을 바꿔 구분). 첫 요청이 아직 날아가는 중에
   // 두 번째를 눌러야 큐가 있는지 없는지가 드러난다.
-  await page.locator("[data-act='calendar-cell']").nth(10).click();
-  const title = page.locator("[role='textbox'], textarea, input[type='text']").first();
+  await page.locator("[data-act='calendar-cell']").nth(10).dblclick();
+  const title = titleInput(page);
   await title.fill("첫 번째");
   await page.keyboard.press("Control+Enter"); // 저장 탭은 평소 링 밑에 숨어 중심이 안 눌린다 — 같은 onSubmit인 Ctrl+Enter로
   // 저장하면 팝오버가 닫힌다(2026-09-17) — 방금 생긴 temp 카드를 눌러 다시 연 뒤 두 번째 저장.
-  await page.locator("[data-act='calendar-cell']").nth(10).locator(".studio-event-pill").first().click();
-  await page.locator("[role='textbox'], textarea, input[type='text']").first().fill("두 번째");
+  await page.locator("[data-act='calendar-cell']").nth(10).locator(".studio-event-pill").first().dblclick();
+  await titleInput(page).fill("두 번째");
   await page.keyboard.press("Control+Enter"); // 저장 탭은 평소 링 밑에 숨어 중심이 안 눌린다 — 같은 onSubmit인 Ctrl+Enter로
 
   await expect.poll(() => reqs.length, { timeout: 8000 }).toBeGreaterThanOrEqual(2);
@@ -110,7 +115,7 @@ test("삭제 → 되돌리기: delete 뒤 restore가 같은 일정으로 나간�
   const { reqs } = await interceptWrites(page);
   await openStudio(page);
 
-  await page.locator(".studio-event-pill").first().click();
+  await page.locator(".studio-event-pill").first().dblclick();
   await page.locator("[data-act='일정 삭제']").click();
   await expect.poll(() => reqs.filter((r) => r.op === "delete").length, { timeout: 5000 }).toBe(1);
 
@@ -160,8 +165,8 @@ test("중대한 쓰기는 keepalive로 나간다 — 저장 도중 떠나도 전
   await interceptWrites(page);
   await openStudio(page);
 
-  await page.locator("[data-act='calendar-cell']").nth(10).click();
-  await page.locator("[role='textbox'], textarea, input[type='text']").first().fill("keepalive 확인");
+  await page.locator("[data-act='calendar-cell']").nth(10).dblclick();
+  await titleInput(page).fill("keepalive 확인");
   await page.keyboard.press("Control+Enter"); // 저장 탭은 평소 링 밑에 숨어 중심이 안 눌린다 — 같은 onSubmit인 Ctrl+Enter로
 
   await expect
@@ -196,8 +201,8 @@ test("만들자마자 끈 카드: 끄는 도중 저장이 끝나 id가 바뀌어
   const toCell = cells.nth(emptyIdxs[1]);
   const toDate = await toCell.getAttribute("data-isodate");
 
-  await fromCell.click();
-  await page.locator("[role='textbox'], textarea, input[type='text']").first().fill("바로 끌 일정");
+  await fromCell.dblclick();
+  await titleInput(page).fill("바로 끌 일정");
   await page.keyboard.press("Control+Enter"); // 저장 탭은 평소 링 밑에 숨어 중심이 안 눌린다 — 같은 onSubmit인 Ctrl+Enter로
   // 낙관적 temp 카드가 뜬다(아직 저장 응답 전).
   const temp = fromCell.locator(".studio-event-pill[data-eventid^='temp-']");
