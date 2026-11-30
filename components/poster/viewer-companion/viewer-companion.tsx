@@ -1237,7 +1237,9 @@ export default function ViewerCompanion({ onOpenBook, root, preferences: storedP
       const normalizedGrip = { x: grip.x / size, y: grip.y / size };
       const heldReaction = status === "held" && pressed?.grabbed && !overlayActive && !reduced && gfxMode() !== "off" ? heldShake.sample(performance.now()) : { active: false, phase: 0 };
       el.toggleAttribute("data-held-dizzy", heldReaction.active);
-      if (heldReaction.active) spriteSources[23].forEach(src => requestSprite.current(src));
+      // The recovery drawing follows the spiral one on the ground. Keep it requested through the fall and the grounded
+      // dizzy beat as well: asked only while held, the fall's own images could push it out and recovery began on the old body.
+      if (heldReaction.active || shakenReleasePending || action?.play === "dizzy") spriteSources[23].forEach(src => requestSprite.current(src));
       // Resolve just the attended cached support/snack. No route search or DOM
       // measurement runs in pose sampling; the existing follower owns layout.
       const attention = ["look", "sniff", "play"].includes(status)
@@ -4641,7 +4643,11 @@ export default function ViewerCompanion({ onOpenBook, root, preferences: storedP
       if (!preferences.drag && distance > 6) pressed.cancelled = true;
       if (preferences.drag && (pressed.grabbed || distance > 6)) {
         const previousX = x, previousY = y;
-        if (!pressed.grabbed && !reduced && gfxMode() !== "off") spriteSources[22].forEach(src => requestSprite.current(src));
+        // Keep the shake drawing requested for the whole hold, not only at the first grip. The cache holds three images
+        // and any other request made at the grip (a glance, the studio's own rows) can push this one out before it is
+        // used; asked once, it was then decoded again only when dizziness began and the old body stayed for a frame or two.
+        // A decoded image makes this call a no-op, so asking on every move costs nothing while it is present.
+        if (!reduced && gfxMode() !== "off") spriteSources[22].forEach(src => requestSprite.current(src));
         // The first grip also warms its shake packet, which can evict an
         // earlier unowned flight image from the three-node cache. Keep the
         // imminent release requested during real dragging, using that same

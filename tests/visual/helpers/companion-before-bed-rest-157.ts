@@ -58,7 +58,6 @@ export function beforeBedRestPreparation157(trace: readonly BeforeBedRestFrame15
       || !(floor(frame.platform) || index === all.length-1 && atSofa(frame))
       || index > 0 && (frame.at <= all[index-1].at || frame.at-all[index-1].at > 160))) continue;
     const travel = segment.filter(movement);
-    if (!travel.some(frame => travel.some(other => Math.hypot(frame.x-other.x,frame.y-other.y) >= 24))) continue;
     const carried = prefix.filter(frame => source(frame) && frame.beat === "0" && frame.command === "toy");
     const original = carried.flatMap(frame => frame.toys.filter(toy => toy.carried && !toy.held).map(toy => ({ frame,toy }))).reverse()
       .find(({frame,toy}) => finite(toy.x,toy.y) && Math.hypot(toy.x-opening.x,toy.y-opening.y) < 20
@@ -77,6 +76,12 @@ export function beforeBedRestPreparation157(trace: readonly BeforeBedRestFrame15
       || actualContact.state !== "play" || contact.pose !== actualContact.pose || !contact.measuredPull || !actualContact.restControl?.actor.rect
       || Math.abs(actualContact.restControl.actor.rect.x+actualContact.restControl.actor.rect.width/2-actualContact.x) > 2
       || Math.abs(actualContact.restControl.actor.rect.y+actualContact.restControl.actor.rect.height-actualContact.y) > 2) continue;
+    // Real movement, measured against this trip. The fixed 24px came from the room as it stood when the lamp trip was
+    // written; the toy box and the lamp cord are now about 13px apart, so every real trip failed it and the scene it
+    // belongs to was counted as broken in two. A trip must still cover most of its own distance in walking/jumping
+    // frames; standing at the cord already (under 4px away) needs none.
+    const trip = Math.hypot(actualContact.x-before.x,0), needed = Math.min(24,trip*.6);
+    if (needed >= 4 && !travel.some(frame => travel.some(other => Math.hypot(frame.x-other.x,frame.y-other.y) >= needed))) continue;
     const tail = trace.slice(after).filter(frame => frame.at <= resumed.at+10_000);
     const firstCozy = tail.findIndex(frame => frame.scene === recipe && frame.serial === owner.serial && frame.beat === "2" && cozy(frame) && atSofa(frame));
     if (firstCozy < 0) continue;

@@ -70,10 +70,10 @@ async function setup(page: Page, surface: Surface, { hungry = false, spawn = tru
   if (spawn) { await page.getByRole("button", { name: "밥 꺼내기", exact: true }).click(); await expect(food(page)).toBeVisible(); }
   const measured = await snapshot(page); expect(measured.maxScroll).toBeGreaterThan(200); expect(measured.focused && !measured.hidden).toBe(true);
 }
-async function drag(page: Page, x: number, y: number) {
+async function drag(page: Page, x: number, y: number, target?: Locator) {
   // A dispensed snack falls out of the outlet first and a grab during that fall does not take; a release within 100 ms
   // of the last pointer move is a throw (companion-food.tsx pointerup). This is a put-down: wait for both.
-  const item = food(page); await expect(item).not.toHaveAttribute("data-falling");
+  const item = target ?? food(page); await expect(item).not.toHaveAttribute("data-falling");
   const rect = (await item.boundingBox())!, at = await point(item), grip = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   await page.mouse.move(grip.x, grip.y); await page.mouse.down(); await page.mouse.move(x + grip.x - at.x, y + grip.y - at.y, { steps: 14 }); await page.waitForTimeout(140); await page.mouse.up(); await page.mouse.move(1880, 50);
   await expect(item).not.toHaveAttribute("data-falling");
@@ -132,9 +132,19 @@ for (const surface of ["viewer", "studio"] as const) test(`${surface} actual fir
   await setup(page, surface, { hungry: true, spawn: false }); const floor = await snapshot(page), actor = page.locator(".vc-actor"), pet = page.locator(".vc-companion");
   await expect(actor).toBeVisible(); await actor.focus(); await expect(actor).toBeFocused(); await actor.press("p"); await expect(pet).toHaveAttribute("data-placing", ""); await page.mouse.click(740, floor.floorY); await page.mouse.move(1880, 50);
   await expect(pet).not.toHaveAttribute("data-state", "jump"); await actor.focus(); await actor.press("Space"); await expect(pet).toHaveAttribute("data-state", "held");
-  await page.getByRole("button", { name: "밥 꺼내기", exact: true }).click(); await expect(food(page)).toBeVisible(); const kind = await food(page).getAttribute("data-kind") as CompanionFoodKind;
-  expect(COMPANION_FOOD_KINDS).toContain(kind); await expect(page.locator(".vc-discovery-flight[data-discovery-kind='food']")).toHaveCount(0);
-  await drag(page, 1100, floor.floorY - 5);
+  // A hungry roaming creature may also fetch itself a snack from the same dispenser at any moment (household supply and
+  // its own meal routines). That is the product, so this test follows the snack it offered by id and the meal that
+  // actually happens, instead of assuming it is the only snack in the room.
+  const snackIds = () => food(page).evaluateAll(nodes => nodes.map(node => node.getAttribute("data-food") ?? ""));
+  const present = await snackIds();
+  // The same appetite can have walked it to the dispenser before it was picked up, and a held creature there covers the
+  // button from the pointer. The button's own keyboard activation is not covered.
+  const dispenser = page.getByRole("button", { name: "밥 꺼내기", exact: true }); await dispenser.focus(); await expect(dispenser).toBeFocused(); await page.keyboard.press("Enter");
+  await expect.poll(async () => (await snackIds()).filter(id => !present.includes(id)).length).toBeGreaterThan(0);
+  const offered = page.locator(`.vc-food[data-food="${(await snackIds()).filter(id => !present.includes(id)).at(-1)}"]`);
+  await expect(offered).toBeVisible(); const offeredKind = await offered.getAttribute("data-kind") as CompanionFoodKind;
+  expect(COMPANION_FOOD_KINDS).toContain(offeredKind); await expect(page.locator(".vc-discovery-flight[data-discovery-kind='food']")).toHaveCount(0);
+  await drag(page, 1100, floor.floorY - 5, offered);
   await pet.evaluate(node => {
     const el = node as HTMLElement, steps: Array<{ state: string; curiosity: string; at: number }> = [], began = performance.now();
     const sample = () => { const state = el.dataset.state ?? "", curiosity = el.dataset.foodCuriosity ?? ""; if (steps.at(-1)?.state !== state || steps.at(-1)?.curiosity !== curiosity) steps.push({ state, curiosity, at: performance.now() - began }); };
@@ -142,9 +152,13 @@ for (const surface of ["viewer", "studio"] as const) test(`${surface} actual fir
   });
   if (renderProbe) await startReceiptRenderProbe(page);
   await actor.focus(); await actor.press("Space"); await page.mouse.move(1880, 50);
-  await expect(food(page)).toHaveCount(0, { timeout: 85000 });
   // The first-taste stamp is the shared discovery souvenir now (a2e6bf26): the same food stamp, flying to the notebook for 1.5 s.
-  const stamp = page.locator(".vc-discovery-flight[data-discovery-kind='food']"); await expect(stamp).toBeVisible(); await expect(stamp.locator('[data-collection-art="food-stamp"]')).toHaveAttribute("data-collection-art-id", kind);
+  // The first meal is whichever snack it reaches first: the offered one, or one it fetched for itself meanwhile.
+  const served = new Set<string>([offeredKind]);
+  const stamp = page.locator(".vc-discovery-flight[data-discovery-kind='food']");
+  await expect.poll(async () => { for (const k of await food(page).evaluateAll(nodes => nodes.map(node => node.getAttribute("data-kind") ?? ""))) served.add(k); return stamp.count(); }, { timeout: 85000, intervals: [100] }).toBe(1);
+  const kind = await stamp.locator('[data-collection-art="food-stamp"]').getAttribute("data-collection-art-id") as CompanionFoodKind;
+  expect([...served], "the stamp is for a snack that was really in the room").toContain(kind);
   // An element screenshot waits for a stable box and could outlive this
   // intentionally moving1500ms receipt. Capture the actual page frame.
   await page.screenshot({ path: `${output}/${surface}-actual-first-taste.png` }); await expect(stamp).toHaveCount(0, { timeout: 3000 });
