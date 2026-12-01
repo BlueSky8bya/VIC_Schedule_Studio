@@ -25,6 +25,8 @@ const STEP_CONCAVE = 5;
 // 윗변이 한 줄로 곧은 이음(둘 다 그날 맨 위, 글 높이만 다름 — buildChainJoins level)의 아랫변 계단 — 볼록·오목을 같은 크기로
 // 크게 둥글려 두 곡선이 계단 가운데에서 만난다(~ 모양). 상한일 뿐이고 실제 반경은 계단 높이의 절반을 넘지 않는다(roundedPath).
 const STEP_SOFT = 18;
+// 부드러운 ~ 계단은 높이가 STEP_SOFT 두 개 안쪽일 때만 — 그보다 크면 보통 볼록·오목 모서리(곧은 틈).
+const softStep = (y0: number, y1: number) => Math.abs(y0 - y1) <= STEP_SOFT * 2;
 // 두 카드가 세로로 이만큼 겹치면 기둥 없이 경계선에서 맞닿는다(stepBandPath).
 const STEP_SEAM_MIN = 6; // 12였을 때는 끄는 중 10px만 겹친 두 카드가 기둥으로 이어져 경계선과 카드 끝 사이에 틈이 보였다
 const LEVEL_EPS = 1;
@@ -173,7 +175,9 @@ function outlinePoints(
     const B = bodies[k + 1];
     const top = Math.min(A.top, B.top);
     // 경계선에서 맞닿는 이음이면 윗변 계단도 부드럽게 — 띠 때문에 한 칸만 내려앉은 자리에서 ~로 내려갔다 올라온다.
-    const soft = Boolean(st.seam);
+    // 단 계단이 작을 때만(softStep) — 카드 한 장만큼 큰 계단에 18px을 주면 높은 카드의 바깥 모서리가 크게 깎여
+    // 옆 카드와의 틈이 위로 갈수록 벌어졌다(2026-12-01 소유자).
+    const soft = Boolean(st.seam) && softStep(A.top, B.top);
     if (st.seam) {
       // 맞닿는 이음의 계단선은 하나다 — 그 선은 더 튀어나온 몸의 옆변이라, 그 몸 바깥쪽(띄우는 양 e만큼)에 선다.
       // (기둥용 xa·xb를 그대로 쓰면 안으로 들일 때 둘의 순서가 뒤집혀 선이 2px 엇갈리고 곡선이 눌렸다.)
@@ -194,7 +198,7 @@ function outlinePoints(
     const B = bodies[k + 1];
     const bottom = Math.max(A.bottom, B.bottom);
     // 윗변이 한 줄이면 아랫변 계단은 부드럽게(STEP_SOFT) — 곧은 변 위의 점은 아래에서 걸러져 계단 두 꼭짓점만 남는다.
-    const soft = Boolean(st.seam) || Math.abs(A.top - B.top) < LEVEL_EPS;
+    const soft = (Boolean(st.seam) || Math.abs(A.top - B.top) < LEVEL_EPS) && softStep(A.bottom, B.bottom);
     if (st.seam) {
       const x = seamX(st, A.bottom > B.bottom);
       raw.push({ x, y: B.bottom, soft }, { x, y: A.bottom, soft });

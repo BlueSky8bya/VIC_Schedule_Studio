@@ -20,6 +20,22 @@ describe("stepBandPath", () => {
     expect(d.endsWith("Z")).toBe(true);
   });
 
+  // 2026-12-01 소유자: 맞닿는 이음의 윗변 계단이 카드 한 장(44px)만큼 크면 18px ~ 곡선이 높은 카드 왼쪽 위를 크게 깎아
+  // 옆 카드와의 틈이 위로 갈수록 벌어졌다(운영 11-29→30 실측값). 큰 계단은 보통 모서리, 작은 아랫변 계단은 그대로 ~.
+  it("맞닿는 이음: 큰 계단은 보통 모서리(틈이 곧다), 작은 계단만 부드럽게", () => {
+    const S2 = { left: 5, right: 255, top: 96.48, bottom: 137.93 };
+    const T2 = { left: 266, right: 516, top: 52.03, bottom: 110.11 };
+    const { xa, xb, seam } = stepBandPath(S2, T2, 8, 1);
+    expect(seam).toBe(true);
+    // drawSteps와 같은 호출(테두리 1px → 절반 안쪽).
+    const d = stepRingPath(S2, T2, xa, xb, -0.5, 8, -0.5, {}, seam);
+    // 윗변 계단(44px): 다음 카드 왼쪽 위 모서리 곡선이 18px이 아니라 카드 모서리(7.5px) 크기.
+    expect(d).not.toContain("279.00,52.53");
+    expect(d).toMatch(/Q261\.00,52\.53 268\.50,52\.53/);
+    // 아랫변 계단(28px)은 예전처럼 ~ 곡선.
+    expect(d).toMatch(/Q260\.00,109\.61 260\.00,123\.52/);
+  });
+
   it("틈이 좁아도 7px 아래로, 넓어도 12px 위로 가지 않는다", () => {
     expect(stepBandPath(S, { ...T, left: 256 }).width).toBe(7);
     expect(stepBandPath(S, { ...T, left: 290 }).width).toBe(12);

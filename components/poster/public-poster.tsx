@@ -838,7 +838,9 @@ export function PublicPoster({
     const mark = getDayMark(today);
     return mark && /🎉|🎂|🎈/.test(mark.name) ? mark.name : null;
   }, [today]);
-  const [celebrate, setCelebrate] = useState(false);
+  // "today" = 오늘 자동 축하(위쪽 이름 쪽지 포함), "tap" = 기념일을 눌러 내린 색종이 비(쪽지 없음 — 2026-12-01 소유자:
+  // 누를 때 위에 뜨는 빈 🎉 쪽지 빼기).
+  const [celebrate, setCelebrate] = useState<false | "today" | "tap">(false);
   const confetti = useMemo(
     () =>
       Array.from({ length: 28 }, (_, i) => ({
@@ -856,7 +858,7 @@ export function PublicPoster({
     if (reduceMotionEnabled()) {
       return;
     }
-    setCelebrate(true);
+    setCelebrate("today");
     const timer = setTimeout(() => setCelebrate(false), 4800);
     return () => clearTimeout(timer);
   }, [todayCelebration]);
@@ -2464,7 +2466,7 @@ export function PublicPoster({
               popThemedBurst(fx, fy, { ...theme, count: Math.round(theme.count * 0.6) });
             }, ms);
           });
-          setCelebrate(true);
+          setCelebrate("tap");
           if (grandRainTimer.current) window.clearTimeout(grandRainTimer.current);
           grandRainTimer.current = window.setTimeout(() => setCelebrate(false), 4800);
         }
@@ -4979,7 +4981,7 @@ export function PublicPoster({
               }}
             />
           ))}
-          <div className="celebrate-toast">🎉 {todayCelebration}</div>
+          {celebrate === "today" && todayCelebration ? <div className="celebrate-toast">🎉 {todayCelebration}</div> : null}
         </div>
       ) : null}
       {bursts.length > 0 ? (
