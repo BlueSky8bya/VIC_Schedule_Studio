@@ -526,7 +526,7 @@ select {
   }
 }
 
-/* B1 기념일 축하 연출(컨페티 + 토스트) */
+/* B1 기념일 축하 연출(컨페티) */
 .celebrate-overlay {
   position: fixed;
   inset: 0;
@@ -559,27 +559,7 @@ select {
     opacity: 0.95;
   }
 }
-.celebrate-toast {
-  /* ⚠ 가운데 정렬을 transform으로 하지 않는다 — 이 요소의 등장 애니메이션이 transform을
-     쓰면 그 값이 translateX(-50%)를 **덮어써** 반쯤 오른쪽으로 밀리고, 좁은 화면에서는
-     그대로 잘린다(2026-08-05 모바일 실측: 390px에서 삭제 스낵바가 6px 넘쳐 잘림).
-     left/right + margin auto는 transform과 서로 간섭하지 않는다. */
-  position: absolute;
-  top: 18px;
-  left: 0;
-  right: 0;
-  margin-inline: auto;
-  width: max-content;
-  border-radius: var(--r-pill);
-  background: var(--glass-strong);
-  padding: 10px 20px;
-  color: var(--ink);
-  font-size: var(--text-ui);
-  font-weight: 600;
-  box-shadow: var(--shadow-3);
-  backdrop-filter: blur(8px);
-  animation: pop-in var(--dur-spring-smooth, var(--dur-3)) var(--spring-smooth, var(--ease)) both;
-}
+/* (위쪽 이름 쪽지 .celebrate-toast는 2026-12-01 소유자 결정으로 철거 — 축하는 색종이만, 재도입 금지.) */
 
 /* 값이 바뀔 때 '탁' 튀는 숫자(스코어 등) — PopNumber 컴포넌트가 변화 시 .pop을 잠깐 붙인다. */
 
