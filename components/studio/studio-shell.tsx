@@ -319,6 +319,20 @@ type StudioShellProps = {
 
 
 
+// 보던 달·시청자 미리보기 여부의 문서 안 기억. 새로고침은 쿠키(vic_view)를 서버가 읽어 복원하지만, 뒤로가기는 Next가
+// **예전에 받아 둔 서버 응답**을 그대로 다시 써서 그때의 초기값(대개 편집실)으로 마운트된다 — 시청자 화면에서
+// 개인정보처리방침·이용약관을 열었다 뒤로 오면 편집실이 떴다(2026-12-03 소유자). 같은 주소로 다시 마운트될 때는 이 기억이 먼저다.
+// 새로 연 문서에서는 비어 있어(주소 "") 서버 초기값을 그대로 쓴다 → 서버 그림과 어긋나지 않는다.
+const studioViewMemory = { path: "", view: { year: 0, month: 0 }, viewerMode: false };
+function recallStudioView() {
+  return typeof window !== "undefined" && studioViewMemory.path === window.location.pathname ? studioViewMemory : null;
+}
+function rememberStudioView(view: { year: number; month: number }, viewerMode: boolean) {
+  studioViewMemory.path = window.location.pathname;
+  studioViewMemory.view = { year: view.year, month: view.month };
+  studioViewMemory.viewerMode = viewerMode;
+}
+
 // 최초공개 게이트의 큰 카운트다운은 시청자 팝오버와 공용(components/shared/teaser-countdown.tsx).
 
 // 포인터 아래 날짜 칸. 같은 글 띠의 머리 카드는 앞날 칸 DOM에 있으면서 옆 칸 위로 뻗으므로
@@ -542,7 +556,7 @@ export function StudioShell({
     })().catch(() => { /* Write queue owns persistence errors; public snapshot remains fail-safe. */ });
   }
   // 시청자 공개 화면 전체보기 (팝업이 아니라 화면 전체를 교체)
-  const [viewerMode, setViewerMode] = useState(initialViewerMode);
+  const [viewerMode, setViewerMode] = useState(() => recallStudioView()?.viewerMode ?? initialViewerMode);
   const viewerModeRef = useRef(viewerMode); viewerModeRef.current = viewerMode;
   const previewStudioRefreshRef = useRef(false);
   useEffect(() => {
@@ -819,15 +833,15 @@ export function StudioShell({
   }
 
   const [view, setView] = useState(
-    initialView ?? {
+    () => recallStudioView()?.view ?? initialView ?? {
       year: schedule.calendar.defaultYear,
       month: schedule.calendar.defaultMonth
     }
   );
   const [selectedDate, setSelectedDate] = useState(() => {
     // 복원된(또는 기본) 표시 달이 "이번 달"이면 오늘 날짜 칸을, 아니면 그 달 1일을 선택한다.
-    const y = initialView?.year ?? schedule.calendar.defaultYear;
-    const m = initialView?.month ?? schedule.calendar.defaultMonth;
+    const y = view.year;
+    const m = view.month;
     const ym = `${y}-${String(m).padStart(2, "0")}`;
     return today.startsWith(`${ym}-`) ? today : `${ym}-01`;
   });
@@ -837,6 +851,7 @@ export function StudioShell({
   // 초기값이 이미 쿠키에서 온 값이라 첫 기록은 같은 값(무해) — 덮어쓰기 걱정 없음.
   useEffect(() => {
     writeViewCookie({ sy: view.year, sm: view.month, v: viewerMode ? 1 : 0 });
+    rememberStudioView(view, viewerMode);
     // 다음 콜드 엔트리의 로딩 스켈레톤 톤 힌트 — 편집실을 쓰는 사람은 "편집실" 톤으로.
     writeLoadingToneCookie("s");
   }, [view, viewerMode]);
@@ -1986,7 +2001,15 @@ export function StudioShell({
     (viewerMode ? 1 : 0) +
     (teaserPickerOpen ? 1 : 0) +
     (broadcastOpen ? 1 : 0);
+  // 미리보기 칸 위에서 문서로 나갔다 돌아오면(위 recallStudioView) 히스토리에는 그 칸이 이미 있다 — 또 쌓으면
+  // 뒤로가기 한 번이 아무 일도 안 하는 빈 칸이 된다. 새로 열 때(새로고침 복원 포함)는 칸이 없으므로 0에서 쌓는다.
   const depthRef = useRef(0);
+  const depthSeededRef = useRef(false);
+  if (!depthSeededRef.current) {
+    depthSeededRef.current = true;
+    const state = typeof window === "undefined" ? null : (window.history.state as { vicOverlay?: boolean } | null);
+    if (stackDepth === 1 && viewerMode && recallStudioView() && state?.vicOverlay) depthRef.current = 1;
+  }
   const ignorePopRef = useRef(0); // 우리가 정리용으로 부른 history.back의 popstate는 무시
   const backClosingRef = useRef(false); // 뒤로가기로 닫히는 중인지
 

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Bug, CalendarX, Clock3, EyeOff, Heart, ImagePlus, Lightbulb, Mail as MailIcon, MessageCircle, Send, Settings, X } from "lucide-react";
 import { LoadingSpinner } from "@/components/shared/loading-state";
 import { REPORT_MAX_BODY, REPORT_MAX_IMAGE_BYTES, REPORT_MAX_IMAGES, REPORT_RETENTION_DAYS, REPORT_TOPICS, REPORT_UNHANDLED_RETENTION_DAYS, type ReportTopic } from "@/lib/reports/topics";
+import { popInnerOverlay, pushInnerOverlay } from "@/lib/ui/overlay-pop";
 import { setThemeMode, themeMode, type ThemeMode } from "@/lib/ui/theme";
 import { CONTACT_AVATAR } from "./contact";
 import { ToriDoodle } from "@/components/shared/tori-doodle";
@@ -178,6 +179,34 @@ export function ContactButton({ variant, initialTopic = "bug", trigger }: {
     setShots((s) => [...s, ...added]);
   };
 
+  // 창이 열려 있는 동안 히스토리 한 칸을 쌓는다 — 안 쌓으면 폰 뒤로가기가 창을 닫는 대신 그 아래 칸을 꺼낸다
+  // (편집실의 시청자 화면 미리보기에선 미리보기가 닫혀 편집실로 튕겼고, 일정표에선 사이트를 떠났다. 2026-12-03 소유자).
+  // 다른 창들과 같은 방식(lib/ui/overlay-pop): 우리 칸이 남아 있는 동안 바깥(편집실)은 뒤로가기에 손대지 않는다.
+  const historyHeld = useRef(false);
+  const ignorePop = useRef(false);
+  useEffect(() => {
+    const onPop = () => {
+      if (ignorePop.current) {
+        // X·바깥 누름·Esc로 닫으며 우리가 부른 history.back()의 메아리
+        ignorePop.current = false;
+        queueMicrotask(popInnerOverlay);
+        return;
+      }
+      if (!historyHeld.current) return;
+      historyHeld.current = false; // 뒤로가기가 이미 우리 칸을 뺐다 — 창만 닫는다
+      ref.current?.close();
+      queueMicrotask(popInnerOverlay);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if (historyHeld.current) {
+        historyHeld.current = false;
+        popInnerOverlay();
+      }
+    };
+  }, []);
+
   const open = () => {
     if (state === "sent") {
       setState("idle");
@@ -185,7 +214,12 @@ export function ContactButton({ variant, initialTopic = "bug", trigger }: {
       setShots([]);
     }
     setMessage("");
-    ref.current?.showModal();
+    const dialog = ref.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    window.history.pushState({ vicReport: true }, "");
+    pushInnerOverlay();
+    historyHeld.current = true;
   };
 
   const send = async () => {
@@ -258,6 +292,13 @@ export function ContactButton({ variant, initialTopic = "bug", trigger }: {
         className={styles.dialog}
         onClick={(e) => {
           if (e.target === ref.current) ref.current?.close(); // 바깥(배경)을 누르면 닫는다
+        }}
+        onClose={() => {
+          // 뒤로가기가 아닌 길(X·바깥·Esc·보낸 뒤 닫기)로 닫혔다 → 쌓아 둔 칸을 우리가 치운다.
+          if (!historyHeld.current) return;
+          historyHeld.current = false;
+          ignorePop.current = true;
+          window.history.back();
         }}
         ref={ref}
       >

@@ -165,6 +165,7 @@ import { captureFlip, playFlip } from "@/lib/ui/list-flip";
 import { popInnerOverlay, pushInnerOverlay } from "@/lib/ui/overlay-pop";
 import { writeLoadingToneCookie, writeViewCookie } from "@/lib/ui/view-cookie";
 import { usePublicMonthLink } from "@/lib/ui/use-public-month-link";
+import { holdLegalReturn, takeLegalReturn, type LegalReturn } from "@/lib/ui/legal-return";
 import { usePublicEventLink } from "@/lib/ui/use-public-event-link";
 import { isPublicMonth, PUBLIC_MONTH_BOUNDS } from "@/lib/ui/public-month-link";
 import { SoopLiveBeacon } from "@/components/poster/soop-live-beacon";
@@ -4333,6 +4334,44 @@ export function PublicPoster({
     </PanelSection>
   );
 
+  // 문서(개인정보처리방침·이용약관)에서 돌아오면 누르던 높이로 — 폰 목록은 안쪽 상자가 스크롤이라 브라우저가 못 되돌린다.
+  // 목록은 마운트 직후엔 아직 없거나(폭 판정 전) 높이가 덜 찼다 — 그 높이에 실제로 닿아 세 프레임 머물 때까지
+  // (최대 1.5초) 맞춘다. 그 사이 사람이 직접 굴리면 손을 뗀다.
+  const legalReturnRef = useRef<LegalReturn | null | undefined>(undefined);
+  useEffect(() => {
+    if (legalReturnRef.current === undefined) legalReturnRef.current = takeLegalReturn(window.location.pathname, view.year, view.month);
+    const ticket = legalReturnRef.current;
+    if (!ticket) return;
+    let frames = 0, settled = 0, raf = 0;
+    const stop = () => { legalReturnRef.current = null; cancelAnimationFrame(raf); };
+    const apply = () => {
+      if (!legalReturnRef.current) return;
+      let reached = true;
+      if (ticket.flowTop !== null) {
+        const flow = posterRootRef.current?.querySelector<HTMLElement>(".agenda-flow");
+        if (flow) flow.scrollTop = ticket.flowTop;
+        reached = Boolean(flow) && Math.abs(flow!.scrollTop - ticket.flowTop) <= 1;
+      }
+      window.scrollTo({ top: ticket.windowY, behavior: "instant" });
+      if (Math.abs(window.scrollY - ticket.windowY) > 1) reached = false;
+      settled = reached ? settled + 1 : 0;
+      if (settled >= 3 || (frames += 1) >= 90) { legalReturnRef.current = null; return; }
+      raf = requestAnimationFrame(apply);
+    };
+    apply();
+    window.addEventListener("wheel", stop, { passive: true, once: true });
+    window.addEventListener("touchstart", stop, { passive: true, once: true });
+    window.addEventListener("keydown", stop, { once: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchstart", stop);
+      window.removeEventListener("keydown", stop);
+    };
+    // 마운트 때 한 번만 — 자리표는 꺼내면 사라진다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const rehearsalSeen = useRef(false);
   useEffect(() => {
     if (!rehearsal) { rehearsalSeen.current = false; return; }
@@ -4345,6 +4384,15 @@ export function PublicPoster({
   // 폰은 화면 한 장 안에서 목록만 스크롤하는 틀이라, 목록 밖에 두면 문서가 그만큼 길어져 목록 끝에서 화면 전체가 밀린다.
   const legalFooter = (
     <SiteLegalFooter
+    onLeave={() =>
+      holdLegalReturn({
+        path: window.location.pathname,
+        year: view.year,
+        month: view.month,
+        windowY: window.scrollY,
+        flowTop: posterRootRef.current?.querySelector<HTMLElement>(".agenda-flow")?.scrollTop ?? null
+      })
+    }
     end={
       canRehearsePremiere && previewNav ? (
         <div className="pm-rehearsal-tools" data-pm-exit="3">

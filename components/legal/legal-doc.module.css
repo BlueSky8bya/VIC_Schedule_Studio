@@ -876,6 +876,18 @@
   border-radius: 22px;
   background: transparent;
   color: var(--ink);
+  /* 창은 맨 위 층에 뜨지만 글자 속성은 단추가 놓인 자리에서 물려받는다. 폰 일정표 맨 아래 줄은 줄바꿈 금지·작은 글자라
+     그대로 두면 창 안 글이 안 꺾여 옆으로 넘쳤다(2026-12-03 소유자). 어디에 놓여도 같은 모양이 되게 여기서 끊는다. */
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: normal;
+  letter-spacing: normal;
+  text-align: left;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 .dialog::backdrop {
