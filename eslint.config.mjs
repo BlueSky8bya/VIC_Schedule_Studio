@@ -14,6 +14,9 @@ const eslintConfig = [
   {
     ignores: [
       ".next/**",
+      ".next-*/**", // 측정·검증용 따로 빌드(NEXT_DIST_DIR)
+      ".open-next/**", // Cloudflare 배포 빌드 산출물 — 검사하면 수만 건이 쏟아져 진짜 경고가 묻힌다
+      ".wrangler/**",
       "node_modules/**",
       "coverage/**",
       "playwright-report/**",

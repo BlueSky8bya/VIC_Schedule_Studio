@@ -333,6 +333,20 @@ function rememberStudioView(view: { year: number; month: number }, viewerMode: b
   studioViewMemory.viewerMode = viewerMode;
 }
 
+// 착지 중인 카드의 실물 숨기기·나타내기 — ref만 만지므로 컴포넌트 밖에 둔다(효과 안에서 불러도 매 렌더 새로 생기는
+// 함수에 기대지 않는다). 숨긴 카드는 늘 하나: 다른 카드를 숨기기 전에 먼저 숨긴 것을 되돌린다.
+type LandHiddenRef = { current: HTMLElement | null };
+function revealLandedCard(hidden: LandHiddenRef) {
+  if (hidden.current) hidden.current.style.visibility = "";
+  hidden.current = null;
+}
+function hideLandingCard(hidden: LandHiddenRef, el: HTMLElement) {
+  if (hidden.current === el) return;
+  revealLandedCard(hidden);
+  el.style.visibility = "hidden";
+  hidden.current = el;
+}
+
 // 최초공개 게이트의 큰 카운트다운은 시청자 팝오버와 공용(components/shared/teaser-countdown.tsx).
 
 // 포인터 아래 날짜 칸. 같은 글 띠의 머리 카드는 앞날 칸 DOM에 있으면서 옆 칸 위로 뻗으므로
@@ -3547,7 +3561,7 @@ export function StudioShell({
     const landing = landTargetRef.current;
     if (landing && landGhostRef.current) {
       const el = pills.find((p) => p.id === landing)?.el;
-      if (el) hideLanding(el);
+      if (el) hideLandingCard(landHiddenRef, el);
     }
   }, [visibleEvents, view, dragEventId, canonId]);
 
@@ -3705,14 +3719,10 @@ export function StudioShell({
     []
   );
   function hideLanding(el: HTMLElement) {
-    if (landHiddenRef.current === el) return;
-    revealLanded();
-    el.style.visibility = "hidden";
-    landHiddenRef.current = el;
+    hideLandingCard(landHiddenRef, el);
   }
   function revealLanded() {
-    if (landHiddenRef.current) landHiddenRef.current.style.visibility = "";
-    landHiddenRef.current = null;
+    revealLandedCard(landHiddenRef);
   }
   function cancelLanding() {
     if (landRafRef.current !== null) cancelAnimationFrame(landRafRef.current);
