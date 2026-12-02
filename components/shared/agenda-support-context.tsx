@@ -111,6 +111,50 @@ export function AgendaSupportContext({ notices, fallbackDate, children, onDetail
     return () => window.removeEventListener(REDUCE_MOTION_EVENT, update);
   }, []);
 
+  // 안내판 위에서 민 손가락도 날짜 목록을 굴린다. 안내판은 목록 위에 붙어 있는 상자라 그 위의 손짓은 아무것도 굴리지 못했다 —
+  // 안내가 펼쳐지면 작은 폰에서는 화면 가운데 220px가 통째로 '밀어도 안 움직이는 곳'이 되고, 남은 목록 칸은 200px 남짓이다
+  // (2026-12-03 소유자: "가끔 스크롤이 안 된다"). 누르기는 그대로 둔다(기본 동작을 막지 않는다). 낮은 화면에서는 안내판이
+  // 문서와 함께 흐르므로(문서 스크롤) 손대지 않는다.
+  useEffect(() => {
+    const board = boardRef.current, flow = flowElement;
+    if (!board || !flow) return;
+    let lastY: number | null = null, lastAt = 0, speed = 0, glide = 0;
+    const short = () => window.matchMedia("(max-height: 480px)").matches;
+    const start = (event: TouchEvent) => {
+      cancelAnimationFrame(glide);
+      lastY = event.touches.length === 1 && !short() ? event.touches[0].clientY : null;
+      lastAt = event.timeStamp; speed = 0;
+    };
+    const move = (event: TouchEvent) => {
+      if (lastY === null || event.touches.length !== 1) { lastY = null; return; }
+      const y = event.touches[0].clientY, dy = lastY - y, dt = Math.max(1, event.timeStamp - lastAt);
+      flow.scrollTop += dy;
+      speed = speed * .6 + (dy / dt) * .4; lastY = y; lastAt = event.timeStamp;
+    };
+    const end = (event: TouchEvent) => {
+      if (lastY === null) return;
+      lastY = null;
+      // 손을 뗀 뒤 잠깐 더 흐른다(목록 자체를 밀었을 때와 비슷하게). 동작 줄이기·멈췄다 뗀 손은 그대로 선다.
+      if (reduceMotionEnabled() || event.timeStamp - lastAt > 80 || Math.abs(speed) < .25) return;
+      let v = speed * 16, before = flow.scrollTop;
+      const step = () => {
+        flow.scrollTop += v; v *= .94;
+        if (Math.abs(v) < .4 || flow.scrollTop === before) return;
+        before = flow.scrollTop; glide = requestAnimationFrame(step);
+      };
+      glide = requestAnimationFrame(step);
+    };
+    board.addEventListener("touchstart", start, { passive: true });
+    board.addEventListener("touchmove", move, { passive: true });
+    board.addEventListener("touchend", end, { passive: true });
+    board.addEventListener("touchcancel", end, { passive: true });
+    return () => {
+      cancelAnimationFrame(glide);
+      board.removeEventListener("touchstart", start); board.removeEventListener("touchmove", move);
+      board.removeEventListener("touchend", end); board.removeEventListener("touchcancel", end);
+    };
+  }, [flowElement, populated]);
+
   // Measure every overlap group's complete titles, not a guessed number of lines.
   // Populated groups share a reservation; an empty date keeps only its toolbar.
   useLayoutEffect(() => {

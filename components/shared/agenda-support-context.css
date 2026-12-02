@@ -73,10 +73,21 @@
 [data-reduce-motion="1"] .asc-follow > span,[data-reduce-motion="1"] .asc-action svg { transition:none !important; transform:none !important; }
 [data-reduce-motion="1"] .agenda-with-notices .agenda-when { transition:none; }
 
+/* 폰 목록 화면의 불변식: 문서는 **보이는 화면보다 길지 않다** — 스크롤은 날짜 목록 하나뿐이다.
+   100vh는 폰에서 주소창이 숨었을 때의 높이라, 주소창이 보이는 동안 문서가 그만큼(약 56~100px) 길어진다. 머리·태그 줄을 밀면
+   문서가 그만큼 올라가 목록 윗부분이 머리 밑으로 들어가는데, 목록은 끝에서 바깥으로 넘기지 않으므로(overscroll contain)
+   목록을 아무리 내려도 못 돌아왔다(2026-12-03 소유자: "가끔 스크롤이 안 되고, 한 번 내려가면 위로 못 돌아온다").
+   주소창을 뺀 실제 높이(dvh)로 맞춘다. 시청자·편집실·미리보기가 이 한 줄을 같이 쓴다. */
+.poster-page.poster-agenda,
+.studio-shell:has(.studio-mobile),
+.viewer-fullscreen:has(.poster-agenda) { min-height:100svh; min-height:100dvh; }
+
 /* A short phone cannot fit the whole header/notice board plus usable tags.
    Let the full notice board leave in normal document flow; the last viewport
    still fits a complete date/filter frame above the floating toolbar. */
 @media (max-height:480px) {
+  /* 여기서는 문서가 정말로 스크롤된다 — 목록이 끝에 닿으면 문서로 넘겨야 올라간 화면을 목록 위에서도 되돌릴 수 있다. */
+  .agenda-with-notices > .agenda > .agenda-flow { overscroll-behavior-y:auto; }
   .agenda-support-board { position:static; }
   .agenda-with-notices > .agenda.agenda { height:max(var(--asc-min-frame,168px),var(--asc-frame-height,168px)); }
   /* Preview has an additional 44px return action below Records. */
