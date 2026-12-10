@@ -923,6 +923,14 @@ export function StudioShell({
   editorDateRef.current = selectedDate;
   const editorEventRef = useRef(selectedEventId);
   editorEventRef.current = selectedEventId;
+  // 편집하다가 다른 달을 보고 오면 그 편집창을 이어서 띄운다(2026-12-10 소유자: 돌아오면 무조건 1일 새 카드가 떴다).
+  // 달을 떠나는 순간 열려 있던 카드(달·날짜·일정)를 여기 적어 두고, 그 달에 다시 착지하면 moveMonth가 되살린다.
+  // 다른 달에서 편집창을 직접 열면(더블클릭·Enter·Alt+N·검색) 그쪽이 새 편집이므로 지운다. 내용은 임시 보관(드래프트)이 맡는다.
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const editorVisibleRef = useRef(editorVisible);
+  editorVisibleRef.current = editorVisible;
+  const pausedEditRef = useRef<{ year: number; month: number; date: string; eventId: string | null } | null>(null);
   useEffect(() => {
     if (editorVisible) {
       editorOpenedAtRef.current = Date.now();
@@ -2217,13 +2225,62 @@ export function StudioShell({
     return tagVisual.eventExtras(event);
   }
 
+  /** 달을 떠날 때 적어 둔 편집창을 되살린다(selectEvent·selectDate와 같은 채움 — 미저장 임시 내용 우선).
+   *  setView 갱신 함수 안에서 불리므로 여러 번 불려도 결과가 같아야 한다(여기서 pausedEditRef를 지우지 않는다).
+   *  떡밥 게이트 통과는 되살리지 않는다 — 다시 뜨면 비밀번호부터(매번 묻기 규칙). */
+  function resumePausedEdit(paused: { date: string; eventId: string | null }): boolean {
+    let nextForm: EventForm;
+    let restored = false;
+    if (paused.eventId) {
+      const want = canonId(paused.eventId);
+      const ev = eventsRef.current.find((e) => canonId(e.id) === want);
+      if (!ev) return false;
+      const base = eventToForm(ev);
+      editBaselineRef.current = draftFingerprint(base);
+      const draft = freshDraft(`evt:${ev.id}`) ?? freshDraft(`evt:${paused.eventId}`);
+      nextForm = draft ? { ...draft.form, id: ev.id } : base;
+      restored = Boolean(draft);
+      setSelectedDate(ev.startsAt.slice(0, 10));
+      setSelectedEventId(ev.id);
+    } else {
+      editBaselineRef.current = draftFingerprint(createEmptyForm());
+      const draft = freshDraft(`new:${paused.date}`);
+      nextForm = draft ? draft.form : createEmptyForm();
+      restored = Boolean(draft);
+      setSelectedDate(paused.date);
+      setSelectedEventId(null);
+    }
+    setTeaserGatePass("");
+    setTeaserGateError(null);
+    setTeaserUnlockedId(null);
+    setForm(nextForm);
+    setDraftRestored(restored);
+    setEditorVisible(true);
+    return true;
+  }
+
   function moveMonth(offset: number) {
     if (offset !== 0) playSfx(offset > 0 ? "page" : "page-prev");
     hapticTick(); // 달 넘김 손맛 — 버튼·키보드·스와이프 모든 경로 공통(Android만, 그 외 조용히 무시)
     didNavigateRef.current = true; // 이제부턴 달 이동 = 슬라이드(첫 진입 스태거와 구분)
     setMonthDir(offset >= 0 ? "next" : "prev"); // 슬라이드 방향(시청자 화면과 동일)
+    // 떠나는 달에서 편집창이 열려 있었으면 적어 둔다. 이미 적어 둔 게 있고 지금 다른 달을 도는 중이면 그대로 둔다
+    // (그때 떠 있는 건 달 넘김이 자동으로 띄운 1일 카드다). 적어 둔 달에서 편집창을 닫은 채 떠나면 지운다.
+    // ref는 마지막 렌더 값이라 연타가 리렌더 전에 몰려도 같은 내용을 다시 적을 뿐이다.
+    {
+      const here = viewRef.current;
+      const paused = pausedEditRef.current;
+      if (!paused || (paused.year === here.year && paused.month === here.month)) {
+        pausedEditRef.current = editorVisibleRef.current
+          ? { year: here.year, month: here.month, date: editorDateRef.current, eventId: editorEventRef.current }
+          : null;
+      }
+    }
     setView((current) => {
       const next = getAdjacentMonth(current.year, current.month, offset);
+      // 편집하던 달로 돌아왔다 → 그 편집창을 이어서(일정이 그 사이 지워졌으면 평소처럼 1일).
+      const paused = pausedEditRef.current;
+      if (paused && paused.year === next.year && paused.month === next.month && resumePausedEdit(paused)) return next;
       setSelectedDate(`${next.year}-${String(next.month).padStart(2, "0")}-01`);
       setSelectedEventId(null);
       setForm(createEmptyForm());
@@ -2470,6 +2527,7 @@ export function StudioShell({
       }
       return;
     }
+    pausedEditRef.current = null; // 편집창을 직접 열었다 → 다른 달에 적어 둔 편집은 잊는다
     setEditorVisible(true);
     bumpEditor(); // 사용자가 새 날짜 칸을 고름 → 폼 새로 마운트(전환 애니메이션)
   }
@@ -5255,6 +5313,7 @@ export function StudioShell({
     setForm(draft ? { ...draft.form, id: event.id } : base);
     setDraftRestored(Boolean(draft));
     if (showPanel) {
+      pausedEditRef.current = null; // 편집창을 직접 열었다 → 다른 달에 적어 둔 편집은 잊는다
       setEditorVisible(true);
       bumpEditor(); // 사용자가 다른 일정을 고름 → 폼 새로 마운트
     }

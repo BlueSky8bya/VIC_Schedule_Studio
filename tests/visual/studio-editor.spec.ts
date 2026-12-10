@@ -128,6 +128,49 @@ test("삭제 → 되돌리기: delete 뒤 restore가 같은 일정으로 나간�
   expect(res.payload.eventId).toBe(del.payload.eventId);
 });
 
+// 2026-12-10 소유자: 수정하다가 다른 달을 보고 오면 무조건 1일 새 카드가 떴다 → 편집하던 창이 이어서 떠야 한다.
+test("편집하다 다른 달을 보고 오면 그 편집창이 쓰던 내용 그대로 다시 뜬다", async ({ page }) => {
+  await interceptWrites(page);
+  await openStudio(page);
+  const next = page.locator("[data-act='month-next']:visible").first();
+  const prev = page.locator("[data-act='month-prev']:visible").first();
+  const badge = page.locator(".editor-mode-badge:visible");
+
+  // ① 기존 일정 수정 중 — 버튼으로 다음 달, 그다음 달까지 갔다가 돌아온다.
+  await page.locator(".studio-event-pill").first().dblclick();
+  await titleInput(page).fill("이어쓰기 확인");
+  await next.click();
+  await expect(titleInput(page)).not.toHaveText("이어쓰기 확인");
+  await next.click();
+  await prev.click();
+  await prev.click();
+  await expect(titleInput(page)).toHaveText("이어쓰기 확인");
+  await expect(badge).toContainText("수정");
+
+  // ② 키보드(←/→)로 넘겨도 같다 — 입력칸 밖으로 포커스를 뺀 뒤.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press("ArrowLeft");
+  await expect(titleInput(page)).not.toHaveText("이어쓰기 확인");
+  await page.keyboard.press("ArrowRight");
+  await expect(titleInput(page)).toHaveText("이어쓰기 확인");
+
+  // ③ 새 일정 카드도 같은 날짜·쓰던 제목으로 돌아온다.
+  await page.keyboard.press("Escape");
+  await page.locator("[data-act='calendar-cell']").nth(17).dblclick();
+  await titleInput(page).fill("새 카드 이어쓰기");
+  await next.click();
+  await prev.click();
+  await expect(titleInput(page)).toHaveText("새 카드 이어쓰기");
+  await expect(badge).toContainText("신규");
+
+  // ④ 편집창을 닫고 떠났다 오면 다시 띄우지 않는다.
+  await page.keyboard.press("Escape");
+  await expect(titleInput(page)).toHaveCount(0);
+  await next.click();
+  await prev.click();
+  await expect(titleInput(page)).toHaveCount(0);
+});
+
 test("카드를 다른 날로 끌면 reorder가 movedId와 함께 나간다", async ({ page }) => {
   const { reqs } = await interceptWrites(page);
   await openStudio(page);
