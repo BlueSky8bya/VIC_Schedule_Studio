@@ -6041,6 +6041,9 @@ button.agenda-mark.celebratable:active { transform: scale(var(--press-scale)); }
 
 .day-events {
   display: grid;
+  /* 열 폭 = 칸 폭(2026-12-23 소유자 — 편집실 .studio-event-list와 같은 규칙): 같은 글 띠 머리(두 칸 폭)가 있는 칸에서
+     아래 카드들이 띠 폭만큼 늘어나지 않게. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px; /* 카드 사이 — 높이 다이어트(2026-09-01, 글자는 그대로·여백만) */
   padding: 4px 5px 5px;
 }

@@ -77,6 +77,16 @@ export function chainRuleFixtureEvents(): PublicScheduleEvent[] {
     ev("cr-wf-21", "21", "주말 노래 릴레이\n신청곡 2부", 0, "tag-song"),
     { ...ev("cr-wf-18", "18", "합방 주간\n토요일 편", 0, "tag-collab", "cr-wf-19"), startsAt: "2026-07-18T20:00:00+09:00", tagIds: ["tag-collab", "tag-variety-game"], primaryTagIds: ["tag-collab", "tag-variety-game"] },
     { ...ev("cr-wf-19", "19", "합방 주간\n일요일 편", 0, "tag-collab"), startsAt: "2026-07-19T20:00:00+09:00", tagIds: ["tag-variety-game", "tag-collab"], primaryTagIds: ["tag-variety-game", "tag-collab"] },
+    // 7/7(화)→7/8(수) 같은 글 두 칸 띠 아래의 다른 일정(2026-12-23 소유자 실화면: 22일 메이플 보스 띠 아래 카드들이 23일 칸까지
+    // 넓어져 보였다) — 띠 머리만 두 칸 폭, 아래 카드는 제 칸 폭이어야 한다.
+    ...[
+      ev("cr-bw-07-maple", "07", "메이플 보스", 0, "tag-variety-game", "cr-bw-08-maple"),
+      ev("cr-bw-07-a", "07", "명조 연간\n대형스토리??", 1, "tag-calm"),
+      ev("cr-bw-07-b", "07", "굿즈인증 구경하기\n빅타민들이산거", 2, "tag-hype"),
+      ev("cr-bw-07-c", "07", "20시 숲 로블록스\n컬쳐랜드상품권\n걸린 시참~", 3, "tag-variety-game"),
+      ev("cr-bw-08-maple", "08", "메이플 보스", 0, "tag-variety-game"),
+      ev("cr-bw-08-a", "08", "21시 챈나님경도3", 1, "tag-collab")
+    ].map((e) => ({ ...e, startsAt: e.startsAt.replace("2026-06-", "2026-07-") })),
 
     ev("cr-29-wow", "29", "와우 레이드\n검은바위 나락", 0, "tag-variety-game", "cr-30-wow"),
     ev("cr-29-song", "29", "20시 노래 방송\n신청곡 받아요", 1, "tag-song"),

@@ -5118,6 +5118,9 @@ body.cell-range-dragging {
 
 .studio-event-list {
   display: grid;
+  /* 열 폭 = 칸 폭으로 고정(2026-12-23 소유자). 열을 정하지 않으면 '가장 넓은 카드'에 맞춰져, 같은 글 띠 머리(두 칸 폭)가 생긴
+     칸에서는 그 아래 카드들까지 띠 폭만큼 옆 칸으로 늘어났다. 띠 머리는 제 폭(style.width)으로 열 밖까지 뻗는다. */
+  grid-template-columns: minmax(0, 1fr);
   /* 드롭 대상 칸이 들어올 카드만큼 자랄 때(paddingBottom) 부드럽게 — 활주와 같은 박자. */
   transition: padding-bottom var(--dur-2) var(--ease);
   gap: calc(4px * var(--cal-zoom, 1)); /* 높이 다이어트(2026-09-01) — 뷰어와 같은 방향 */
