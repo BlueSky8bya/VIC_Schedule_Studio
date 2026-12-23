@@ -45,9 +45,41 @@ function laneOf(from: HTMLElement): StepLane | undefined {
 function opaque(c: string | undefined): boolean {
   return Boolean(c && c !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(c));
 }
+// 카드 제 칠(바탕·테두리) — 한 도형이 칠을 맡은 카드(.chain-step-solid[data-step-painted])는 계산값이 투명이라 그대로 읽으면
+// 원래 색을 알 수 없다. 태그 색 카드는 인라인 색이 있어 괜찮지만, 태그 없는(메모) 카드는 색이 CSS에만 있어 몸통이 글자색
+// (currentColor = 검정)으로 칠해졌다(2026-12-23 소유자: 24~26일만 검게, 줄바뀜인 27일은 제 색). 비우기 전 모습의 견본을
+// 같은 자리에 잠깐 만들어 읽는다 — 같은 클래스·속성·인라인 스타일이라 같은 CSS(테마·편집실/시청자)가 걸리고, 새로 만든
+// 요소라 색 전환도 일어나지 않는다. 클래스·스타일·테마가 같으면 지난번 값을 쓴다.
+type Paint = { bg: string; border: string };
+const paintCache = new Map<string, Paint>();
+function naturalPaint(el: HTMLElement): Paint {
+  const html = document.documentElement;
+  const key = [el.className.replace(/\b(primary-)?selected\b/g, ""), el.getAttribute("style") ?? "", el.parentElement?.className ?? "", html.className, html.dataset.theme ?? "", html.getAttribute("style") ?? ""].join("|");
+  const hit = paintCache.get(key);
+  if (hit) return hit;
+  const probe = el.cloneNode(false) as HTMLElement;
+  probe.removeAttribute("data-step-painted");
+  // 고름·손 올림은 제 색을 바꾸지 않는다 — 태그 색 카드(인라인 색)와 같게. 이것까지 읽으면 고른 칸·같은 묶음 칸·나머지가
+  // 서로 다른 색으로 칠해졌다(고른 카드만 회색, 묶음 칸은 진한 베이지).
+  probe.classList.remove("selected", "primary-selected");
+  probe.removeAttribute("data-chain-hot");
+  probe.removeAttribute("id");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.position = "absolute";
+  probe.style.visibility = "hidden";
+  probe.style.pointerEvents = "none";
+  probe.style.transition = "none";
+  (el.parentElement ?? document.body).append(probe);
+  const cs = getComputedStyle(probe);
+  const paint = { bg: cs.backgroundColor, border: cs.borderTopColor };
+  probe.remove();
+  if (paintCache.size > 200) paintCache.clear();
+  paintCache.set(key, paint);
+  return paint;
+}
 function strokeOf(el: HTMLElement): string {
   if (el.style.borderColor) return el.style.borderColor;
-  const b = getComputedStyle(el).borderTopColor;
+  const b = naturalPaint(el).border;
   return opaque(b) ? b : "currentColor";
 }
 // 편집실 카드는 바탕색 위에 단색 덧칠(linear-gradient(같은색, 같은색))을 한 겹 더 얹는다 — 띠에도 같은 겹을 얹어야
@@ -80,7 +112,7 @@ function solidFillOf(from: HTMLElement, to: HTMLElement): string {
 }
 function fillOf(from: HTMLElement, to: HTMLElement): string {
   for (const el of [from, to]) {
-    const bg = getComputedStyle(el).backgroundColor;
+    const bg = naturalPaint(el).bg;
     if (opaque(bg)) return bg;
   }
   return from.style.backgroundColor || strokeOf(from);

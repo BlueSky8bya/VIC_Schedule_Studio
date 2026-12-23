@@ -87,6 +87,13 @@ export function chainRuleFixtureEvents(): PublicScheduleEvent[] {
       ev("cr-bw-08-maple", "08", "메이플 보스", 0, "tag-variety-game"),
       ev("cr-bw-08-a", "08", "21시 챈나님경도3", 1, "tag-collab")
     ].map((e) => ({ ...e, startsAt: e.startsAt.replace("2026-06-", "2026-07-") })),
+    // 7/2(목)→7/5(일) 태그 없는 메모 일정 넷을 이음(2026-12-23 소유자 실화면: 24~26일만 검게 칠해지고 27일은 그대로였다).
+    ...[
+      ev("cr-memo-02", "02", "목요일은 메요일~", 0, "x", "cr-memo-03"),
+      ev("cr-memo-03", "03", "휴일엔 메이플이지!", 0, "x", "cr-memo-04"),
+      ev("cr-memo-04", "04", "주말엔 메이플이죠 캬", 0, "x", "cr-memo-05"),
+      ev("cr-memo-05", "05", "와 썬데이메이플", 0, "x")
+    ].map((e) => ({ ...e, startsAt: e.startsAt.replace("2026-06-", "2026-07-"), tagIds: [], primaryTagIds: [] })),
 
     ev("cr-29-wow", "29", "와우 레이드\n검은바위 나락", 0, "tag-variety-game", "cr-30-wow"),
     ev("cr-29-song", "29", "20시 노래 방송\n신청곡 받아요", 1, "tag-song"),
